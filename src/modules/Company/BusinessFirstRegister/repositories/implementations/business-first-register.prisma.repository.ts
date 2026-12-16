@@ -369,7 +369,7 @@ export class BusinessRegisterPrismaRepository implements IBusinessFirstRegisterR
       select: {
         uuid: true,
         status: true,
-        fantasy_name: true
+        email: true
       }
     });
 

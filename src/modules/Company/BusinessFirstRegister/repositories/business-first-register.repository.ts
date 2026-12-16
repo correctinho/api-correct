@@ -5,7 +5,7 @@ import { BusinessRegisterEntity } from "../entities/business-first-register.enti
 export interface CheckBusinessStatusResult {
     uuid: string;
     status: string;
-    fantasy_name: string;
+    email: string;
 }
 
 export interface IBusinessFirstRegisterRepository {

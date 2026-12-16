@@ -10,6 +10,8 @@ import { PartnerCategory, PartnerConfigEntity } from "../../../PartnerConfig/ent
 import { BusinessRegisterEntity } from "../../entities/business-first-register.entity";
 import { IBusinessFirstRegisterRepository } from "../../repositories/business-first-register.repository";
 import { InputBusinessFirstRegisterDTO, OutputBusinessFirstRegisterDTO } from "../business-first-register/dto/business-first-register.dto";
+import { BusinessRegistrationJWToken } from "../../../../../infra/shared/crypto/token/BusinessRegistration/jwt.token";
+import { validateSelfServiceInput } from "./validate-self-service-input";
 
 export class CreateBusinessRegisterSelfServiceUsecase {
   constructor(
@@ -19,7 +21,9 @@ export class CreateBusinessRegisterSelfServiceUsecase {
     private mailProvider: IMailProvider
   ) { }
 
-  async execute(data: InputBusinessFirstRegisterDTO): Promise<OutputBusinessFirstRegisterDTO> {
+  async execute(input: InputBusinessFirstRegisterDTO): Promise<OutputBusinessFirstRegisterDTO> {
+    const data = validateSelfServiceInput(input);
+
     const currentYear = new Date().getFullYear().toString();
     const count = await this.companyDataRepository.countContractsThisYear(currentYear);
     const contractNumberStr = String(count + 1).padStart(4, '0');
@@ -71,13 +75,15 @@ export class CreateBusinessRegisterSelfServiceUsecase {
       const combinedPrograms = Array.from(new Set([...structuralItems, ...selectedPrograms]));
       partnerConfigEntity.changeItemsUuid(combinedPrograms.length > 0 ? combinedPrograms : []);
 
+      // Gerado antes de salvar: se faltar o segredo, nada é gravado pela metade
+      const access_token = new BusinessRegistrationJWToken().create(register.business_info_uuid);
       const response = await this.businessRegisterRepository.saveSelfServicePartner(register, partnerConfigEntity);
 
       // ==========================================
       this.sendNotifications(register).catch(err => {
         console.error("[CreateBusinessRegister] Falha silenciosa no envio de emails:", err);
       });
-      return response;
+      return { ...response, access_token };
 
     } else if (register.business_type === 'empregador') {
       throw new CustomError("Tipo de negócio inválido", 400);
@@ -102,6 +108,8 @@ export class CreateBusinessRegisterSelfServiceUsecase {
     }
 
     const senderAddress = process.env.MAIL_ACCOUNT_NOREPLY_USER;
+    // Pessoa física não tem nome fantasia
+    const displayName = register.fantasy_name || register.corporate_reason;
     const adminAlertEmail = process.env.ADMIN_ALERT_EMAIL; // <-- Crie isso no seu .env
 
     if (!senderAddress) {
@@ -113,7 +121,7 @@ export class CreateBusinessRegisterSelfServiceUsecase {
     const partnerSubject = "Bem-vindo à Correct! Falta pouco para ativar seu cadastro.";
     const partnerBody = `
         <div style="font-family: sans-serif; color: #333;">
-            <h2>Olá, equipe da ${register.fantasy_name}!</h2>
+            <h2>Olá, equipe da ${displayName}!</h2>
             <p>Recebemos o seu pré-cadastro com sucesso na plataforma Correct.</p>
             <p>Para liberar o seu acesso ao painel de parceiro e começar a aproveitar nossos benefícios, é necessário realizar o pagamento da taxa de adesão via PIX.</p>
             <p>Se você já realizou o pagamento através da tela de sucesso, ignore este e-mail. Caso contrário, acesse a plataforma para gerar o seu QR Code.</p>
@@ -133,12 +141,12 @@ export class CreateBusinessRegisterSelfServiceUsecase {
     // 2. E-mail para o Admin da Correct (Alerta Interno)
     let sendToAdmin = Promise.resolve(); // Promessa vazia por padrão
     if (adminAlertEmail) {
-      const adminSubject = `🚨 Novo Pré-cadastro: ${register.fantasy_name}`;
+      const adminSubject = `🚨 Novo Pré-cadastro: ${displayName}`;
       const adminBody = `
             <div style="font-family: sans-serif; color: #333;">
                 <h2>Novo Lojista Registrado (Aguardando PIX)</h2>
                 <ul>
-                    <li><strong>Fantasia:</strong> ${register.fantasy_name}</li>
+                    <li><strong>Fantasia:</strong> ${displayName}</li>
                     <li><strong>Razão Social:</strong> ${register.corporate_reason}</li>
                     <li><strong>Documento:</strong> ${register.document}</li>
                     <li><strong>E-mail:</strong> ${register.email}</li>

@@ -2,6 +2,7 @@ import { IOnboardingPixRepository } from "../../repositories/IOnboardingPixRepos
 import { InputGenerateOnboardingPixDTO, OutputGenerateOnboardingPixDTO } from "./generate-onboarding-pix.dto";
 import { IPixProvider } from "../../../../../infra/providers/PixProvider/IPixProvider";
 import { CustomError } from "../../../../../errors/custom.error";
+import { getOnboardingFeeCents } from "../onboarding-fee";
 
 export class GenerateOnboardingPixUseCase {
     constructor(
@@ -20,12 +21,7 @@ export class GenerateOnboardingPixUseCase {
             throw new CustomError("A empresa não está aguardando pagamento de adesão", 400);
         }
 
-        const configValue = await this.repository.getSystemConfig("ONBOARDING_FEE_CENTS");
-        const feeCents = configValue ? parseInt(configValue, 10) : 20000;
-
-        if (isNaN(feeCents)) {
-            throw new CustomError("Configuração de taxa inválida no sistema", 500);
-        }
+        const feeCents = await getOnboardingFeeCents(this.repository);
 
         // Converte centavos (20000) para string de Reais ("200.00") que o Sicredi exige
         const valorString = (feeCents / 100).toFixed(2);
