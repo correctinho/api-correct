@@ -40,7 +40,7 @@ export class CancelPOSTransactionController {
     } catch (error: any) {
       // Tratamento de erro padrão
       if (error instanceof CustomError) {
-        return response.status(error.statusCode).json({ error: error.message });
+        return response.status(error.statusCode || 500).json({ error: error.message });
       }
       console.error("Unexpected error in CancelPOSTransactionController:", error);
       return response.status(500).json({ error: 'Internal Server Error' });

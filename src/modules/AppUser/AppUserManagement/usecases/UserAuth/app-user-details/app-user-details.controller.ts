@@ -21,7 +21,7 @@ export class AppUserDetailsController {
 
             return res.json(userDetails)
         }catch(err: any){
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message
             })
         }

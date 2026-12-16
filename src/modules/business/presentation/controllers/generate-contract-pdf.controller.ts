@@ -18,7 +18,7 @@ export class GenerateContractPdfController {
         } catch (error: any) {
             console.error('GenerateContractPdfController Error:', error);
             if (error.statusCode) {
-                return response.status(error.statusCode).json({ error: error.message });
+                return response.status(error.statusCode || 500).json({ error: error.message });
             }
             return response.status(500).json({
                 error: error.message || 'Unexpected error while generating PDF.',

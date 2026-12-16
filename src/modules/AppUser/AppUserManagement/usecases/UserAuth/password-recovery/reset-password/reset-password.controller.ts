@@ -61,7 +61,7 @@ export class ResetPasswordController {
             // Tratamento de erros
             if (error instanceof CustomError) {
                 // Erros de domínio conhecidos (token inválido, expirado, usuário não encontrado)
-                return response.status(error.statusCode).json({
+                return response.status(error.statusCode || 500).json({
                     error: error.message
                 });
             }

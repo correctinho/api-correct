@@ -21,7 +21,7 @@ export class CreateCategoryController {
       const output = await usecase.execute(data)
       return res.status(201).json(output);
     } catch (err: any) {
-      return res.status(err.statusCode).json({
+      return res.status(err.statusCode || 500).json({
         error: err.message || "Internal Server Error",
       });
     }

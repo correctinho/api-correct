@@ -18,7 +18,7 @@ export class DeleteProductController {
             await usecase.execute(data);
             return res.status(204).send();
        } catch (err: any) {
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message || "Internal Server Error",
             });
         }

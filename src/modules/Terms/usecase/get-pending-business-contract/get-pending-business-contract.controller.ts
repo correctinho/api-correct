@@ -27,7 +27,7 @@ export class GetPendingBusinessContractController {
             console.error('[GetPendingBusinessContractController] Erro:', error.message);
 
             if (error.statusCode) {
-                return response.status(error.statusCode).json({ error: error.message });
+                return response.status(error.statusCode || 500).json({ error: error.message });
             }
 
             return response.status(500).json({ error: 'Erro interno ao buscar o contrato.' });

@@ -58,7 +58,7 @@ export class SendForgotPasswordController {
             // Tratamento de erros
             if (error instanceof CustomError) {
                 // Erros conhecidos lançados pelo UseCase (ex: falha no provedor de e-mail)
-                return response.status(error.statusCode).json({
+                return response.status(error.statusCode || 500).json({
                     error: error.message
                 });
             }

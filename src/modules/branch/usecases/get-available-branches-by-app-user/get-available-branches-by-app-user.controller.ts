@@ -15,7 +15,7 @@ export class GetAvailableBranchesByAppUserController {
 
             return res.json(resp);
         } catch (err: any) {
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message,
             });
         }

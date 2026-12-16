@@ -21,7 +21,7 @@ export class DeleteCompanyDataByCorrectController {
             return res.json({ message: "Company data deleted successfully" })
 
         } catch (err: any) {
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message
             })
         }

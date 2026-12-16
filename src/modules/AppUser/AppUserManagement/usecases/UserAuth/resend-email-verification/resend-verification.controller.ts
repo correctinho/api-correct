@@ -22,7 +22,7 @@ export class ResendVerificationController {
 
         } catch (err: any) {
             if (err instanceof CustomError) {
-                return response.status(err.statusCode).json({
+                return response.status(err.statusCode || 500).json({
                     error: err.message
                 });
             }

@@ -25,7 +25,7 @@ export class ConfirmPasswordController{
             return res.json(comparePassword)
 
         }catch(err: any){
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message
             })
         }
