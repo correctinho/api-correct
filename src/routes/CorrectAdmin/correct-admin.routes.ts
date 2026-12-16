@@ -10,6 +10,7 @@ import { Router } from "express";
 import { createCorrectAdminController } from "../../modules/CorrectAdmin/useCases/create-correct-admin";
 import { authAdminController } from "../../modules/CorrectAdmin/useCases/authenticate-admin";
 import { correctIsAuth } from "../../infra/shared/middlewares/CorrectAdmin/correct-admin-auth.middleware";
+import { requireCorrectAdmin } from "../../infra/shared/middlewares/CorrectAdmin/require-correct-admin.middleware";
 import { findCorrectAdminController } from "../../modules/CorrectAdmin/useCases/find-correct-admin";
 import { createCorrectSellerController } from "../../modules/CorrectAdmin/useCases/create-correct-seller-by-admin";
 import { getCorrectAdminAccount } from "../../modules/Payments/Accounts/usecases/correctAdmin/get-correct-admin-account";
@@ -46,7 +47,8 @@ correctAdminRouter.get('/admin/debug/execute-billing-job', async (request, respo
   return response.status(200).send({ message: "Job executado com sucesso" });
 });
 
-correctAdminRouter.post('/admin', async (request, response) => {
+// Só um administrador logado cria outro. O primeiro de um banco vazio é criado direto no banco.
+correctAdminRouter.post('/admin', correctIsAuth, requireCorrectAdmin, async (request, response) => {
   await createCorrectAdminController.handle(request, response)
 })
 
