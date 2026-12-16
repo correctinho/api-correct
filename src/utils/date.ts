@@ -143,8 +143,10 @@ export const calculatePostPaidCycleSettlementDateAsDate = (
     monthsToAdd += 1;
   }
 
-  settlementDate.setMonth(settlementDate.getMonth() + monthsToAdd);
+  // Fixa o dia ANTES de avançar os meses: a partir do dia 31, setMonth
+  // pularia para o mês seguinte quando o mês de destino é mais curto.
   settlementDate.setDate(settlementConfig.dayOfMonth); // Crava no dia 25
+  settlementDate.setMonth(settlementDate.getMonth() + monthsToAdd);
   settlementDate.setHours(0, 0, 0, 0);
 
   return settlementDate;
