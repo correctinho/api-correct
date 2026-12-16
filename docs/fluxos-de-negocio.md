@@ -6,6 +6,8 @@
 
 A empresa se registra (sozinha ou pelo admin), assina o contrato e paga a taxa de adesão por Pix. A confirmação do pagamento muda o status para `pending_approval`; o admin então aprova e libera o acesso.
 
+No cadastro público, quem acabou de se cadastrar segue direto para o contrato. Quem volta depois informa o documento e recebe no e-mail cadastrado um link válido por 24 horas. A API valida CNPJ ou CPF, CPF do responsável, e-mail, telefone, CEP, UF e número do endereço; o cadastro feito pelo admin não passa por essas regras.
+
 Status possíveis: `pending_approval`, `pending_contract`, `awaiting_payment`, `active`, `inactive`.
 
 **Parceiro:** escolhe um ou mais ramos e um principal. Dele herda as taxas (administrativa sempre; marketing e marketplace se optar por vitrine e vendas pelo app) e os benefícios aceitos. O cadastro já cria a conta financeira com saldo zero. A validação de pagamento consulta a configuração do próprio parceiro, o que permite liberar benefícios fora do ramo.

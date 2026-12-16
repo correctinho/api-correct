@@ -125,12 +125,16 @@ Arquivo: `src/routes/BusinessFirstRegister/business-register.routes.ts`
 
 | Método | Caminho | Acesso |
 | --- | --- | --- |
-| POST | `/business/register` | sem middleware |
+| POST | `/business/register` | público, com limite por IP; devolve `access_token` |
 | POST | `/business/register/correct` | Admin Correct |
-| POST | `/business/:uuid/onboarding-pix` | sem middleware |
-| GET | `/business/check/:document` | sem middleware |
-| GET | `/business/:uuid/contract` | sem middleware |
-| POST | `/business/:uuid/sign-contract` | sem middleware |
+| GET | `/business/check/:document` | público, com limite por IP; devolve só status e e-mail mascarado |
+| POST | `/business/access-link` | público, com limite por IP e por documento; envia o link por e-mail |
+| GET | `/business/:uuid/contract` | Token de cadastro ou empresa dona |
+| POST | `/business/:uuid/sign-contract` | Token de cadastro ou empresa dona |
+| GET | `/business/:uuid/onboarding-fee` | Token de cadastro ou empresa dona |
+| POST | `/business/:uuid/onboarding-pix` | Token de cadastro ou empresa dona, com limite por empresa |
+
+O token de cadastro vale 24 horas e é assinado com `SECRET_KEY_TOKEN_BUSINESS_REGISTRATION`. O link do e-mail usa `REGISTRATION_FRONTEND_URL`.
 
 ## Catálogo de benefícios
 

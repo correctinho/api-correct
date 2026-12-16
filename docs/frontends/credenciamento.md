@@ -4,6 +4,22 @@
 
 Testado em 16/12/2026, `partner-first-register-form` e `api-correct` na branch `main`, com banco local. E-mail, Sicredi, Slack e automações foram desativados durante o teste.
 
+## Correções (branch `dev`, ainda não publicada)
+
+| Item | Situação |
+| --- | --- |
+| S1, S2, S3 | Corrigidos: contrato, assinatura, valor e Pix exigem o token de cadastro ou o login da própria empresa; quem volta recebe um link por e-mail |
+| S4 | Corrigido: limite por IP no cadastro, na consulta e no pedido de link |
+| 1 a 9, 11, 12 | Corrigidos |
+| 10 (código de indicação) | Aberto: não existe cadastro de códigos para conferir |
+| Valor da adesão e taxa "Vitrine" | Passam a ser exibidos |
+
+Antes de publicar, criar `SECRET_KEY_TOKEN_BUSINESS_REGISTRATION` e `REGISTRATION_FRONTEND_URL` na API. **API e formulário precisam ser publicados juntos.**
+
+Continuam abertos: registro do IP na assinatura, link dos termos de uso e CNPJ alfanumérico (a API aceita, mas a máscara do formulário só aceita números).
+
+Os resultados abaixo são do teste feito antes das correções.
+
 ## O que funcionou
 
 Validação de CNPJ na tela, preenchimento pelo CEP, cadastro de pessoa jurídica e física, dados mantidos ao usar Voltar, código de indicação vindo do link (status `pending_contract`), geração e assinatura do contrato (status `awaiting_payment`), bloqueio de documento e e-mail repetidos, e escape de HTML no contrato.
