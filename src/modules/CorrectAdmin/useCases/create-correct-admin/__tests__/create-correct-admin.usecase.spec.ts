@@ -17,7 +17,9 @@ const MockRepository = () => {
         find: jest.fn(),
         findAll: jest.fn(),
         findByUserName: jest.fn(),
-        findByUserNameAuth: jest.fn()
+        findByUserNameAuth: jest.fn(),
+        findByEmail: jest.fn(),
+        createCorrectUser: jest.fn()
     };
 };
 
@@ -51,7 +53,7 @@ describe("Unity Test Create Correct Admin Usecase", () => {
 
         const createAdminUseCase = new CreateCorrectAdminUseCase(adminMockRepository);
 
-        await expect(createAdminUseCase.execute(input)).rejects.toThrow("UserName already exists");
+        await expect(createAdminUseCase.execute(input)).rejects.toThrow("Nome de usuário já cadastrado");
 
         const input2: InputCreateAdminDTO = {
             email: 'admin@correct.com',
@@ -71,6 +73,6 @@ describe("Unity Test Create Correct Admin Usecase", () => {
             isAdmin: true
         });
 
-        await expect(createAdminUseCase.execute(input2)).rejects.toThrow("UserName already exists");
+        await expect(createAdminUseCase.execute(input2)).rejects.toThrow("Nome de usuário já cadastrado");
     });
 });

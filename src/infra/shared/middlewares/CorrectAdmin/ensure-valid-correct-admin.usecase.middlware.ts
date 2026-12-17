@@ -16,7 +16,7 @@ export class EnsureValidCorrectAdminUsecase {
   async execute(id: Uuid): Promise<OutputAdminDetailDTO> {
     const correctAdmin = await this.correctAdminRepository.find(id)
 
-    if (!correctAdmin) throw new CustomError("Admin is not allowed to access", 401)
+    if (!correctAdmin || correctAdmin.isActive === false) throw new CustomError("Admin is not allowed to access", 401)
 
     return {
       uuid: correctAdmin.uuid.uuid,

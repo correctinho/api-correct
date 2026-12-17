@@ -22,6 +22,7 @@ export interface OutputFindAdminDTO{
     email: string
     userName: string
     isAdmin: boolean
+    isActive?: boolean
 }
 
 

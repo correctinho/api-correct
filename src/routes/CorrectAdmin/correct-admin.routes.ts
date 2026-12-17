@@ -11,6 +11,7 @@ import { createCorrectAdminController } from "../../modules/CorrectAdmin/useCase
 import { authAdminController } from "../../modules/CorrectAdmin/useCases/authenticate-admin";
 import { correctIsAuth } from "../../infra/shared/middlewares/CorrectAdmin/correct-admin-auth.middleware";
 import { requireCorrectAdmin } from "../../infra/shared/middlewares/CorrectAdmin/require-correct-admin.middleware";
+import { manageCorrectUsersController } from "../../modules/CorrectAdmin/useCases/manage-correct-users";
 import { findCorrectAdminController } from "../../modules/CorrectAdmin/useCases/find-correct-admin";
 import { createCorrectSellerController } from "../../modules/CorrectAdmin/useCases/create-correct-seller-by-admin";
 import { getCorrectAdminAccount } from "../../modules/Payments/Accounts/usecases/correctAdmin/get-correct-admin-account";
@@ -50,6 +51,23 @@ correctAdminRouter.get('/admin/debug/execute-billing-job', async (request, respo
 // Só um administrador logado cria outro. O primeiro de um banco vazio é criado direto no banco.
 correctAdminRouter.post('/admin', correctIsAuth, requireCorrectAdmin, async (request, response) => {
   await createCorrectAdminController.handle(request, response)
+})
+
+// Usuários da plataforma (administradores e operadores)
+correctAdminRouter.get('/admin/users', correctIsAuth, requireCorrectAdmin, async (request, response) => {
+  await manageCorrectUsersController.list(request, response)
+})
+
+correctAdminRouter.patch('/admin/users/:uuid', correctIsAuth, requireCorrectAdmin, async (request, response) => {
+  await manageCorrectUsersController.updateProfile(request, response)
+})
+
+correctAdminRouter.patch('/admin/users/:uuid/password', correctIsAuth, requireCorrectAdmin, async (request, response) => {
+  await manageCorrectUsersController.resetPassword(request, response)
+})
+
+correctAdminRouter.patch('/admin/users/:uuid/status', correctIsAuth, requireCorrectAdmin, async (request, response) => {
+  await manageCorrectUsersController.setActive(request, response)
 })
 
 //create correct seller by admin

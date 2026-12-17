@@ -2,7 +2,7 @@
 
 [Índice](README.md)
 
-Gerada a partir de `src/routes/`: 223 declarações de rota. Não há prefixo de versão. Corpos de requisição e respostas não estão descritos aqui; consulte os DTOs de cada caso de uso em `src/modules/`.
+Gerada a partir de `src/routes/`: 227 declarações de rota. Não há prefixo de versão. Corpos de requisição e respostas não estão descritos aqui; consulte os DTOs de cada caso de uso em `src/modules/`.
 
 ## Autenticação
 
@@ -25,6 +25,10 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | GET | `/admin/debug/execute-billing-job` | sem middleware |
 | POST | `/admin` | Admin Correct (só administrador) |
 | POST | `/seller` | Admin Correct |
+| GET | `/admin/users?page=1` | Admin Correct (só administrador) |
+| PATCH | `/admin/users/:uuid` | Admin Correct (só administrador) |
+| PATCH | `/admin/users/:uuid/password` | Admin Correct (só administrador) |
+| PATCH | `/admin/users/:uuid/status` | Admin Correct (só administrador) |
 | POST | `/login` | sem middleware |
 | GET | `/admin/profile` | Admin Correct |
 | GET | `/admin/account` | Admin Correct |
@@ -46,6 +50,17 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | POST | `/admin/mass-registrations/:uuid/process` | Admin Correct |
 | GET | `/admin/mass-registrations/:uuid/download` | Admin Correct |
 | PUT | `/admin/mass-registrations/:uuid` | Admin Correct |
+
+Usuários desativados (`correct_admin.is_active = false`) não fazem login e têm o token recusado. A plataforma tem uma única linha em `correct_account`: o cadastro de administrador não cria outra, e o banco recusa a segunda.
+
+Antes de aplicar a migration `correct_admin_active_and_single_account` em um banco, confira quantas contas existem. Com mais de uma, a migration falha:
+
+```sql
+select a.uuid, a.balance, a.created_at, count(h.uuid) as lancamentos
+from correct_account a
+left join correct_account_history h on h.correct_account_uuid = a.uuid
+group by a.uuid order by a.created_at;
+```
 
 ## Agendamento de serviços
 
