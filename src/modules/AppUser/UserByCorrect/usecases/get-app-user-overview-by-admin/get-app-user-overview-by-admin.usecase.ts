@@ -24,9 +24,14 @@ export class GetAppUserOverviewByAdminUsecase {
             address = await this.appUserAddressRepository.find(addressId);
         }
 
-        // 3. Monta o payload de overview
+        // 3. Empresas vinculadas e benefícios
+        const links = await this.appUserInfoRepository.findLinksForAdmin(userInfo.uuid);
+
+        // 4. Monta o payload de overview
         return {
             user: userInfo,
+            employments: links.employments,
+            benefits: links.benefits,
             address: address ? {
                 postal_code: address.postal_code,
                 street: address.line1,

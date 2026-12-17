@@ -2,7 +2,7 @@
 
 [Índice](README.md)
 
-Gerada a partir de `src/routes/`: 222 declarações de rota. Não há prefixo de versão. Corpos de requisição e respostas não estão descritos aqui; consulte os DTOs de cada caso de uso em `src/modules/`.
+Gerada a partir de `src/routes/`: 223 declarações de rota. Não há prefixo de versão. Corpos de requisição e respostas não estão descritos aqui; consulte os DTOs de cada caso de uso em `src/modules/`.
 
 ## Autenticação
 
@@ -23,7 +23,7 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | Método | Caminho | Acesso |
 | --- | --- | --- |
 | GET | `/admin/debug/execute-billing-job` | sem middleware |
-| POST | `/admin` | sem middleware |
+| POST | `/admin` | Admin Correct (só administrador) |
 | POST | `/seller` | Admin Correct |
 | POST | `/login` | sem middleware |
 | GET | `/admin/profile` | Admin Correct |
@@ -70,7 +70,7 @@ Arquivo: `src/routes/Subscriptions/subscriptions.routes.ts`
 | GET | `/subscription-plan` | Admin Correct |
 | PUT | `/subscription-plan/:uuid` | Admin Correct |
 | POST | `/admin/user-subscription/cancel` | Admin Correct |
-| GET | `/admin/app-users/:user_info_uuid/subscriptions` | Admin Correct |
+| GET | `/admin/app-users/:user_info_uuid/subscriptions` | Admin Correct (só administrador) |
 | POST | `/user-subscription/pix` | Usuário do app |
 | POST | `/user-subscription/correct-balance` | Usuário do app |
 | POST | `/user-subscription/cancel` | Usuário do app |
@@ -372,10 +372,13 @@ Arquivo: `src/routes/AppUser/app-user.routes.ts`
 | PUT | `/app-user/address` | Usuário do app |
 | POST | `/app-user/document-validation` | Usuário do app |
 | POST | `/app-user/document-validation/e2e-test` | Usuário do app |
-| GET | `/admin/app-users/:document` | Admin Correct |
-| GET | `/admin/app-users/:user_info_uuid/documents` | Admin Correct |
-| PATCH | `/admin/app-users/document-validation/:user_info_uuid` | Admin Correct |
+| GET | `/admin/app-users?page=1` | Admin Correct (só administrador) |
+| GET | `/admin/app-users/:document` | Admin Correct (só administrador) |
+| GET | `/admin/app-users/:user_info_uuid/documents` | Admin Correct (só administrador) |
+| PATCH | `/admin/app-users/document-validation/:user_info_uuid` | Admin Correct (só administrador) |
 | POST | `/app-user/mass-registration` | Empresa |
+
+`GET /admin/app-users` devolve 15 usuários por página, do cadastro mais recente ao mais antigo, com `meta` (`total_records`, `current_page`, `limit`, `total_pages`). O detalhe por CPF inclui `employments` e `benefits` (saldo em centavos).
 
 ## Usuários da empresa
 

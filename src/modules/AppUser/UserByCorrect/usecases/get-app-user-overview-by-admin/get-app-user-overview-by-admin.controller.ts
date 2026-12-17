@@ -11,8 +11,12 @@ export class GetAppUserOverviewByAdminController {
             return response.status(400).json({ message: "CPF é obrigatório." });
         }
 
-        const overview = await this.usecase.execute(document);
+        try {
+            const overview = await this.usecase.execute(document);
 
-        return response.status(200).json(overview);
+            return response.status(200).json(overview);
+        } catch (error: any) {
+            return response.status(error.statusCode || 500).json({ error: error.message });
+        }
     }
 }

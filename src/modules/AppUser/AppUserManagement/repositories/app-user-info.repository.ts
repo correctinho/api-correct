@@ -24,6 +24,27 @@ export interface RecipientLookupDTO {
     full_name: string;
 }
 
+export type DocumentFileStatus = {
+  url: string | null;
+  status: string;
+};
+
+export type AdminAppUserListRow = {
+  uuid: string;
+  full_name: string;
+  document: string;
+  email: string | null;
+  status: string;
+  created_at: string | null;
+  document_files: DocumentFileStatus[];
+};
+
+export type AdminAppUserLinks = {
+  employments: { uuid: string; company_name: string | null; job_title: string | null; status: string }[];
+  /** `balance` em centavos */
+  benefits: { uuid: string; name: string; balance: number; status: string; company_name: string | null }[];
+};
+
 export interface IAppUserInfoRepository extends RepositoryInterface<AppUserInfoEntity> {
   saveOrUpdateByCSV(userInfo: AppUserInfoEntity, employeeItem: AppUserItemEntity[]): Promise<void>
   findByDocumentUserInfo(document: string): Promise<OutputFindUserDTO | null>
@@ -42,5 +63,7 @@ export interface IAppUserInfoRepository extends RepositoryInterface<AppUserInfoE
   findRecipientByDocument(document: string): Promise<RecipientLookupDTO | null>;
   findSimpleListByBusiness(business_info_uuid: string): Promise<OutputGetSimpleEmployeesDTO[]>
   dismissEmployee(employee_uuid: string, business_info_uuid: string): Promise<void>
+  listForAdmin(page: number, limit: number): Promise<{ users: AdminAppUserListRow[]; total: number }>
+  findLinksForAdmin(user_info_uuid: string): Promise<AdminAppUserLinks>
 
 }

@@ -20,7 +20,7 @@ Levantamento por leitura do código em 16/12/2026. Não houve teste contra ambie
 
 | # | Problema | Onde | Correção sugerida |
 | --- | --- | --- | --- |
-| 1 | A criação de administrador não exige autenticação, e o perfil criado é administrador por padrão | `POST /admin` | Exigir `correctIsAuth` e revisar os administradores existentes |
+| 1 | Corrigido na `dev`, falta publicar: a criação de administrador não exigia autenticação | `POST /admin` | Publicar e revisar os administradores existentes em produção |
 | 2 | O webhook Pix não verifica a origem: quem souber o `txid` e o valor de uma cobrança pendente, como quem a criou, pode confirmá-la sem pagar | `POST /webhooks/sicredi-pix` | Autenticar a origem (mTLS ou segredo) e confirmar o Pix na API do Sicredi antes de creditar |
 | 3 | O job de faturamento pode ser disparado sem autenticação | `GET /admin/debug/execute-billing-job` | Remover a rota |
 | 4 | Credencial de banco hospedado aparece, comentada, em arquivo versionado | `.env.test` | Trocar a senha; limpar o histórico do Git |
