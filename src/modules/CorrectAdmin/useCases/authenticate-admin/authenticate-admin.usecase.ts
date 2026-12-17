@@ -25,6 +25,8 @@ export class AuthenticateAdminUseCase{
 
         const comparePasswordHash = await this.passwordCrypto.compare(password, admin.password)
         if(!comparePasswordHash) throw new CustomError("Username/password is incorrect", 401)
+        // Mesma mensagem, para não revelar quais contas existem
+        if(admin.isActive === false) throw new CustomError("Username/password is incorrect", 401)
 
           //criar token através da api local
           const tokenGenerated = await this.token.create(admin)

@@ -40,3 +40,23 @@ describe("Unity Test Document Validation test", () => {
         expect(output2).toEqual(document2);
     });
 });
+
+describe("DocumentValidator CNPJ and repeated digits", () => {
+    const validator = new DocumentValidator();
+
+    it("Should reject a CPF with all digits equal", () => {
+        expect(() => validator.validator('111.111.111-11')).toThrow("Invalid Document");
+    });
+
+    it.each([
+        ['11.222.333/0001-81', '11222333000181'],
+        ['12.ABC.345/01DE-35', '12ABC34501DE35']
+    ])("Should accept the CNPJ %s", (input, expected) => {
+        expect(validator.cnpj(input)).toBe(expected);
+    });
+
+    it.each(['11222333000180', '11111111111111', '1122233300018', '12ABC34501DE36'])("Should reject the CNPJ %s", (cnpj) => {
+        expect(() => validator.cnpj(cnpj)).toThrow("CNPJ inválido");
+    });
+});
+

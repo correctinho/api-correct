@@ -28,6 +28,8 @@ import { resendEmailVerificationController } from "../../modules/AppUser/AppUser
 import { sendForgotPassword } from "../../modules/AppUser/AppUserManagement/usecases/UserAuth/password-recovery/send-forgot-password-email";
 import { resetPasswordController } from "../../modules/AppUser/AppUserManagement/usecases/UserAuth/password-recovery/reset-password";
 import { getAppUserOverviewByAdminController } from "../../modules/AppUser/UserByCorrect/usecases/get-app-user-overview-by-admin";
+import { listAppUsersByAdminController } from "../../modules/AppUser/UserByCorrect/usecases/list-app-users-by-admin";
+import { requireCorrectAdmin } from "../../infra/shared/middlewares/CorrectAdmin/require-correct-admin.middleware";
 import { getDocumentValidationByAdminController } from "../../modules/AppUser/AppUserManagement/usecases/DocumentsValidation/get-document-validation-by-admin";
 import { updateDocumentValidationStatusByAdminController } from "../../modules/AppUser/AppUserManagement/usecases/DocumentsValidation/update-document-validation-status-by-admin";
 
@@ -173,15 +175,19 @@ appUserRouter.post(
 
 //**********Admin Correct Routes*********** */
 
-appUserRouter.get("/admin/app-users/:document", correctIsAuth, async (request, response) => {
+appUserRouter.get("/admin/app-users", correctIsAuth, requireCorrectAdmin, async (request, response) => {
+    await listAppUsersByAdminController.handle(request, response);
+});
+
+appUserRouter.get("/admin/app-users/:document", correctIsAuth, requireCorrectAdmin, async (request, response) => {
     await getAppUserOverviewByAdminController.handle(request, response);
 });
 
-appUserRouter.get("/admin/app-users/:user_info_uuid/documents", correctIsAuth, async (request, response) => {
+appUserRouter.get("/admin/app-users/:user_info_uuid/documents", correctIsAuth, requireCorrectAdmin, async (request, response) => {
     await getDocumentValidationByAdminController.handle(request, response);
 });
 
-appUserRouter.patch("/admin/app-users/document-validation/:user_info_uuid", correctIsAuth, async (request, response) => {
+appUserRouter.patch("/admin/app-users/document-validation/:user_info_uuid", correctIsAuth, requireCorrectAdmin, async (request, response) => {
     await updateDocumentValidationStatusByAdminController.handle(request, response);
 });
 

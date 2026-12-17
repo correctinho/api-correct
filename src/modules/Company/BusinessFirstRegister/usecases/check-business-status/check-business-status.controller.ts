@@ -9,7 +9,6 @@ export class CheckBusinessStatusController {
             const { document } = request.params;
 
             const result = await this.checkBusinessStatusUseCase.execute(document);
-            console.log(result)
 
             return response.status(200).json(result);
         } catch (error: any) {

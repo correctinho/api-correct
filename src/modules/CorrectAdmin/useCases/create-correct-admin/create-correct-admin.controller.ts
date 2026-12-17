@@ -16,7 +16,7 @@ export class CreateCorrectAdminController {
 
             return res.status(201).json(result)
         }catch(err: any){
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message
             })
         }

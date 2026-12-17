@@ -26,7 +26,7 @@ export class UpdateCompanyDataAndAddressByAdminController {
             return res.json({ message: "Address updated successfully" })
 
         } catch (err: any) {
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message
             })
 

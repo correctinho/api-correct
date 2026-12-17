@@ -24,7 +24,7 @@ export class UpdateProductController {
             return response.status(200).json(output);
         } catch (err: any) {
             console.log({err})
-            return response.status(err.statusCode).json({
+            return response.status(err.statusCode || 500).json({
                 error: err.message || "Internal Server Error",
             });
         }

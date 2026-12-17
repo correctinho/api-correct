@@ -32,7 +32,7 @@ export class AuthenticateAppUserController {
 
         } catch (err: any) {
             console.log("erro: ",err)
-            return res.status(err.statusCode).json({
+            return res.status(err.statusCode || 500).json({
                 error: err.message
             })
         }

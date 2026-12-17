@@ -86,7 +86,7 @@ export const supportIsAuth = async (req: Request, res: Response, next: NextFunct
             const admin = await prismaClient.correctAdmin.findUnique({
                 where: { uuid: verifyAdmin.sub },
             });
-            if (admin) {
+            if (admin && admin.is_active) {
                 req.correctAdmin = {
                     correctAdminId: admin.uuid,
                     email: admin.email,

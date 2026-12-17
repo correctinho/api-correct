@@ -29,7 +29,7 @@ export class GetPublicContractController {
             return response.status(200).json(result);
         } catch (error: any) {
             if (error.statusCode) {
-                return response.status(error.statusCode).json({ error: error.message });
+                return response.status(error.statusCode || 500).json({ error: error.message });
             }
             return response.status(400).json({
                 error: error.message || 'Erro inesperado ao buscar o contrato.',

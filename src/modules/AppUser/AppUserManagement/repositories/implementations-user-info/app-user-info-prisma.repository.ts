@@ -2,7 +2,7 @@ import { Uuid } from '../../../../../@shared/ValueObjects/uuid.vo';
 import { prismaClient } from '../../../../../infra/databases/prisma.config';
 import { newDateF } from '../../../../../utils/date';
 import { AppUserInfoEntity } from '../../entities/app-user-info.entity';
-import { IAppUserInfoRepository, OutputGetSimpleEmployeesDTO, RecipientLookupDTO } from '../app-user-info.repository';
+import { AdminAppUserLinks, AdminAppUserListRow, IAppUserInfoRepository, OutputGetSimpleEmployeesDTO, RecipientLookupDTO } from '../app-user-info.repository';
 import { OutputGetEmployeesByBusinessDTO } from '../../usecases/UserInfo/get-users-by-business-admin/dto/get-user-by-business.dto';
 import { randomUUID } from 'crypto';
 import { OutputFindUserDTO } from '../../usecases/UserInfo/get-user-info-by-user/dto/get-user-by-user.dto';
@@ -666,6 +666,98 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                 },
             }),
         ]);
+    }
+
+    async listForAdmin(page: number, limit: number): Promise<{ users: AdminAppUserListRow[]; total: number }> {
+        const [rows, total] = await Promise.all([
+            prismaClient.userInfo.findMany({
+                skip: (page - 1) * limit,
+                take: limit,
+                // uuid desempata datas iguais e mantém a paginação estável
+                orderBy: [{ created_at: { sort: 'desc', nulls: 'last' } }, { uuid: 'asc' }],
+                // Somente o que a lista exibe: nada de senha, PIN, salário ou endereço
+                select: {
+                    uuid: true,
+                    full_name: true,
+                    document: true,
+                    email: true,
+                    status: true,
+                    created_at: true,
+                    UserAuth: { select: { email: true } },
+                    UserValidation: {
+                        select: {
+                            document_front_url: true,
+                            document_front_status: true,
+                            document_back_url: true,
+                            document_back_status: true,
+                            selfie_url: true,
+                            selfie_status: true,
+                            document_selfie_url: true,
+                            document_selfie_status: true,
+                        },
+                    },
+                },
+            }),
+            prismaClient.userInfo.count(),
+        ]);
+
+        const users = rows.map((row) => {
+            const files = row.UserValidation;
+
+            return {
+                uuid: row.uuid,
+                full_name: row.full_name,
+                document: row.document,
+                email: row.UserAuth[0]?.email ?? row.email,
+                status: row.status,
+                created_at: row.created_at,
+                document_files: files
+                    ? [
+                        { url: files.document_front_url, status: files.document_front_status },
+                        { url: files.document_back_url, status: files.document_back_status },
+                        { url: files.selfie_url, status: files.selfie_status },
+                        { url: files.document_selfie_url, status: files.document_selfie_status },
+                    ]
+                    : [],
+            };
+        });
+
+        return { users, total };
+    }
+
+    async findLinksForAdmin(user_info_uuid: string): Promise<AdminAppUserLinks> {
+        const company = { select: { fantasy_name: true, corporate_reason: true } };
+        const [employees, items] = await Promise.all([
+            prismaClient.employee.findMany({
+                where: { user_info_uuid },
+                select: { uuid: true, job_title: true, status: true, BusinessInfo: company },
+                orderBy: { uuid: 'asc' },
+            }),
+            prismaClient.userItem.findMany({
+                where: { user_info_uuid },
+                select: { uuid: true, item_name: true, balance: true, status: true, Business: company },
+                orderBy: [{ item_name: 'asc' }, { uuid: 'asc' }],
+            }),
+        ]);
+
+        const nameOf = (business: { fantasy_name: string | null; corporate_reason: string | null } | null) =>
+            business?.fantasy_name || business?.corporate_reason || null;
+
+        return {
+            employments: employees.map((employee) => ({
+                uuid: employee.uuid,
+                company_name: nameOf(employee.BusinessInfo),
+                job_title: employee.job_title,
+                status: employee.status,
+            })),
+            benefits: items.map((item) => ({
+                uuid: item.uuid,
+                name: item.item_name,
+                balance: item.balance,
+                status: item.status,
+                company_name: nameOf(item.Business),
+            })),
+        };
     }
 
     async findByDocumentUserInfo(

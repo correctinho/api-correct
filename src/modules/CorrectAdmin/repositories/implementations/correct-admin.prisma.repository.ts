@@ -21,26 +21,30 @@ export class CorrectAdminPrismaRepository implements ICorrectAdminRepository {
         })
     }
     async create(data: CorrectAdminEntity): Promise<void> {
-        const [correctAdmin, correctAccount] = await prismaClient.$transaction([
-            prismaClient.correctAdmin.create({
+        await prismaClient.$transaction(async (tx) => {
+            await tx.correctAdmin.create({
                 data: {
                     name: data.name,
                     email: data.email,
                     userName: data.userName,
                     password: data.password,
                     isAdmin: data.isAdmin,
-
-                }
-            }),
-            prismaClient.correctAccount.create({
-                data: {
-                    uuid: randomUUID(),
-                    balance: 0,
-                    status: 'active',
-                    created_at: newDateF(new Date())
                 }
             })
-        ])
+
+            // A plataforma tem uma única conta; novos administradores não criam outra
+            const account = await tx.correctAccount.findFirst({ select: { uuid: true } })
+            if (!account) {
+                await tx.correctAccount.create({
+                    data: {
+                        uuid: randomUUID(),
+                        balance: 0,
+                        status: 'active',
+                        created_at: newDateF(new Date())
+                    }
+                })
+            }
+        })
     }
 
     async update(data: CorrectAdminEntity): Promise<void> {
@@ -70,11 +74,21 @@ export class CorrectAdminPrismaRepository implements ICorrectAdminRepository {
             name: admin.name,
             email: admin.email,
             userName: admin.userName,
-            isAdmin: admin.isAdmin
+            isAdmin: admin.isAdmin,
+            isActive: admin.is_active
         }
     }
     findAll(): Promise<CorrectAdminEntity[]> {
         throw new Error("Method not implemented.");
+    }
+
+    async findByEmail(email: string): Promise<boolean> {
+        const found = await prismaClient.correctAdmin.findFirst({
+            where: { email: { equals: email, mode: 'insensitive' } },
+            select: { uuid: true }
+        })
+
+        return !!found
     }
 
     async findByUserName(userName: string): Promise<OutputFindAdminDTO | null> {
@@ -98,7 +112,7 @@ export class CorrectAdminPrismaRepository implements ICorrectAdminRepository {
         }
     }
 
-    async findByUserNameAuth(userName: string): Promise<CorrectAdminEntity | null> {
+    async findByUserNameAuth(userName: string): Promise<(CorrectAdminEntity & { isActive: boolean }) | null> {
         const admin = await prismaClient.correctAdmin.findUnique({
             where: {
                 userName: userName
@@ -113,8 +127,9 @@ export class CorrectAdminPrismaRepository implements ICorrectAdminRepository {
             email: admin.email,
             password: admin.password,
             userName: admin.userName,
-            isAdmin: admin.isAdmin
-        } as CorrectAdminEntity
+            isAdmin: admin.isAdmin,
+            isActive: admin.is_active
+        } as CorrectAdminEntity & { isActive: boolean }
     }
 
 }

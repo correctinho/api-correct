@@ -7,6 +7,7 @@ import { hireUserSubscriptionByCorrectBalanceController } from "../../modules/Pa
 import { listSubscriptionPlansAdminController } from "../../modules/Payments/SubscriptionsPlans/usecases/list-subscription-plans";
 import { updateSubscriptionPlanController } from "../../modules/Payments/SubscriptionsPlans/usecases/update-subscription-plan";
 import { correctIsAuth } from "../../infra/shared/middlewares/CorrectAdmin/correct-admin-auth.middleware";
+import { requireCorrectAdmin } from "../../infra/shared/middlewares/CorrectAdmin/require-correct-admin.middleware";
 import { listProgramsByAudienceController } from "../../modules/benefits/usecases/list-programs-by-audience";
 import { listMySubscriptionsController } from "../../modules/Payments/SubscriptionsPlans/usecases/list-my-subscriptions";
 import { cancelUserSubscriptionController, cancelUserSubscriptionAdminController } from "../../modules/Payments/SubscriptionsPlans/usecases/cancel-user-subscription";
@@ -35,7 +36,7 @@ subscriptionRouter.post("/admin/user-subscription/cancel", correctIsAuth, async 
 })
 
 //get user subscriptions for admin
-subscriptionRouter.get("/admin/app-users/:user_info_uuid/subscriptions", correctIsAuth, async (request, response) => {
+subscriptionRouter.get("/admin/app-users/:user_info_uuid/subscriptions", correctIsAuth, requireCorrectAdmin, async (request, response) => {
     await getAppUserSubscriptionsByAdminController.handle(request, response)
 })
 

@@ -41,6 +41,8 @@ export interface InputBusinessFirstRegisterDTO {
 }
 
 export interface OutputBusinessFirstRegisterDTO {
+  /** Só no cadastro público: libera o contrato e o pagamento deste cadastro */
+  access_token?: string;
   Address: {
     uuid: string;
     line1: string;

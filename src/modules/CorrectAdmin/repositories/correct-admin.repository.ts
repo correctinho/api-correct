@@ -4,7 +4,8 @@ import { OutputFindAdminAuthDTO, OutputFindAdminDTO } from "../correct-dto/corre
 
 export interface ICorrectAdminRepository extends RepositoryInterface<OutputFindAdminDTO | null> {
     findByUserName(userName: string): Promise<OutputFindAdminDTO | null>
-    findByUserNameAuth(userName: string): Promise<CorrectAdminEntity | null>
+    findByUserNameAuth(userName: string): Promise<(CorrectAdminEntity & { isActive?: boolean }) | null>
     createCorrectUser(data: CorrectAdminEntity): Promise<void>
+    findByEmail(email: string): Promise<boolean>
 
 }

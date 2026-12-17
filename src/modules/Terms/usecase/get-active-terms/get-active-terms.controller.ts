@@ -30,7 +30,7 @@ export class GetActiveTermsByTypeController {
         } catch (error: any) {
             if (error instanceof CustomError) {
                 return res
-                    .status(error.statusCode)
+                    .status(error.statusCode || 500)
                     .json({ error: error.message });
             }
             console.error(

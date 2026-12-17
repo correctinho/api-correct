@@ -29,7 +29,7 @@ export class VerifyEmailController {
             // Tratamento de Erros
             if (error instanceof CustomError) {
                 // Erros de domínio conhecidos (token expirado, usuário não encontrado, etc.)
-                return response.status(error.statusCode).json({
+                return response.status(error.statusCode || 500).json({
                     error: error.message
                 });
             }
