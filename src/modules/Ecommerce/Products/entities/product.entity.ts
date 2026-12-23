@@ -240,7 +240,10 @@ export class ProductEntity {
     if (data.brand !== undefined) this._brand = data.brand;
     if (data.stock !== undefined) this._stock = data.stock;
     if (data.ean_code !== undefined) this._ean_code = data.ean_code;
-    // ... (outros campos simples como weight, height, etc.)
+    if (data.is_active !== undefined) this._is_active = data.is_active;
+    if (data.weight !== undefined) this._weight = data.weight;
+    if (data.height !== undefined) this._height = data.height;
+    if (data.width !== undefined) this._width = data.width;
 
     // Lógica especial para preços e descontos
     let priceOrDiscountChanged = false;

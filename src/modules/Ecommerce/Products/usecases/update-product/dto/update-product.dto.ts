@@ -12,6 +12,7 @@ export type InputUpdateProductDTO = {
         is_active?: boolean;
         weight?: string;
         height?: string;
+        width?: string;
     };
 };
 

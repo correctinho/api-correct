@@ -17,6 +17,9 @@ export interface UserRequestItemDto {
     // O que o usuário pediu (para contexto)
     requested_windows: { date: string; period: string }[];
 
+    // Data e hora (ISO 8601) do horário que o usuário confirmou; null enquanto não houver confirmação
+    scheduled_date: string | null;
+
     // O CORAÇÃO DESTA TELA: As opções que o prestador deu
     // Este array só virá preenchido se o status for 'PENDING_USER_SELECTION'
     suggested_slots: {

@@ -37,6 +37,15 @@ export class SuggestSlotsUsecase {
 
         // 4. Executar a lógica de domínio na entidade
         // (O método suggestSlots da entidade já valida se o status atual permite essa ação)
+        for (const s of input.suggested_slots) {
+            const start = new Date(s?.start_datetime);
+            if (Number.isNaN(start.getTime())) {
+                throw new CustomError("Horário sugerido inválido.", 400);
+            }
+            if (start.getTime() <= Date.now()) {
+                throw new CustomError("O horário sugerido não pode estar no passado.", 400);
+            }
+        }
         const slotsToSuggest = input.suggested_slots.map(s => ({
             startDatetime: new Date(s.start_datetime)
             // O UUID do slot será gerado na persistência se não informado

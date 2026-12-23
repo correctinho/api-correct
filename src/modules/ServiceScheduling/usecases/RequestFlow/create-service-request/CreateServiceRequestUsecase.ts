@@ -46,7 +46,22 @@ export class CreateServiceRequestUsecase {
 
         const businessUuid = product.business_info_uuid; 
 
-        // 4. Converter as janelas do DTO para o formato da Entidade
+        // 4. Validar e converter as janelas do DTO para o formato da Entidade
+        // "Hoje" no horário de Brasília; a data da janela é só dia (YYYY-MM-DD).
+        const today = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const validPeriods = ['MORNING', 'AFTERNOON', 'EVENING'];
+        for (const w of input.requested_windows) {
+            const day = String(w?.date ?? '').slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(new Date(day).getTime())) {
+                throw new CustomError("Data da janela de preferência inválida.", 400);
+            }
+            if (day < today) {
+                throw new CustomError("A data da janela de preferência não pode estar no passado.", 400);
+            }
+            if (!validPeriods.includes(w.period)) {
+                throw new CustomError("Período da janela de preferência inválido.", 400);
+            }
+        }
         const requestedWindowsEntityFormat = input.requested_windows.map(w => ({
             date: new Date(w.date), // Converte string ISO para Date
             period: w.period
