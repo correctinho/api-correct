@@ -37,6 +37,8 @@ export class GetDashboardStatsUsecase {
     const totalActivePartners = await this.dashboardRepository.getActiveBusinessCount("comercio");
     const totalActiveEmployers = await this.dashboardRepository.getActiveBusinessCount("empregador");
 
+    const totalBranches = await this.dashboardRepository.getTotalBranches();
+
     // 6. Top branches in last month
     const startDate = new Date();
     startDate.setMonth(startDate.getMonth() - 1);
@@ -51,6 +53,7 @@ export class GetDashboardStatsUsecase {
       overdue_amount: overdueAmount,
       total_active_partners: totalActivePartners,
       total_active_employers: totalActiveEmployers,
+      total_branches: totalBranches,
       top_branches: topBranches
     };
   }
