@@ -44,6 +44,19 @@ export class BusinessOrderPrismaRepository implements IBusinessOrderRepository {
                 data: { status: 'PAID' }
             });
 
+            // A.2 Conclui a transação financeira da recarga (mesmo provider_tx_id do pedido),
+            // para que a Central de Transações não a mostre como pendente.
+            if (order.provider_tx_id) {
+                await tx.transactions.updateMany({
+                    where: {
+                        provider_tx_id: order.provider_tx_id,
+                        transaction_type: 'COMPANY_PRE_PAID_RECHARGE',
+                        status: 'pending',
+                    },
+                    data: { status: 'success', paid_at: newDateF(new Date()) }
+                });
+            }
+
             // B. Credita cada colaborador
             for (const item of order.OrderItems) {
 

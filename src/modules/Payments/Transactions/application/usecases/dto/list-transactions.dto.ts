@@ -12,6 +12,7 @@ export interface TransactionSummaryDto {
   uuid: string;
   amount: number;
   net_price: number;
+  partner_net_amount: number | null; // repasse real ao parceiro (null quando não há crédito imediato)
   platform_fee: number;
   cashback: number; // NOVO: Cashback adicionado na tabela
   transaction_type: string;
@@ -32,6 +33,7 @@ export interface OutputListTransactionsDto {
     financial_summary: {
       total_amount: number;
       total_net_price: number;
+      total_partner_net: number;
       total_platform_fee: number;
       total_cashback: number;
     };

@@ -62,6 +62,10 @@ left join correct_account_history h on h.correct_account_uuid = a.uuid
 group by a.uuid order by a.created_at;
 ```
 
+**Central de Transações (`GET /admin/transactions`).** Os totais de `meta.financial_summary` somam apenas transações com status `success`; com o filtro `status` diferente de `success`, ficam zerados. `total_partner_net` e, por linha, `partner_net_amount` mostram o repasse ao parceiro (campo `partner_credit_amount`), só para vendas (`POS_PAYMENT`, `POS_OFFLINE_PAYMENT`, `ECOMMERCE_PAYMENT`); nos demais tipos (recargas, adesão) o valor é `null`. `net_price` continua sendo o valor pago pelo usuário depois dos descontos, e não o repasse. `GET /admin/sales/:transaction_uuid/details` traz o mesmo valor em `financials.partner_net_amount`, em centavos.
+
+**Aprovar recarga pré-paga** (`POST /business/recharge-orders/approve`) passa a marcar também a transação `COMPANY_PRE_PAID_RECHARGE` ligada ao pedido (mesmo `provider_tx_id`) como `success`, junto com o pedido `PAID`.
+
 ## Agendamento de serviços
 
 Arquivo: `src/routes/ServiceScheduling/serviceScheduling,routes.ts`
