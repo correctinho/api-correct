@@ -64,6 +64,8 @@ group by a.uuid order by a.created_at;
 
 **Central de Transações (`GET /admin/transactions`).** Os totais de `meta.financial_summary` somam apenas transações com status `success`; com o filtro `status` diferente de `success`, ficam zerados. `total_partner_net` e, por linha, `partner_net_amount` mostram o repasse ao parceiro (campo `partner_credit_amount`), só para vendas (`POS_PAYMENT`, `POS_OFFLINE_PAYMENT`, `ECOMMERCE_PAYMENT`); nos demais tipos (recargas, adesão) o valor é `null`. `net_price` continua sendo o valor pago pelo usuário depois dos descontos, e não o repasse. `GET /admin/sales/:transaction_uuid/details` traz o mesmo valor em `financials.partner_net_amount`, em centavos.
 
+**Aprovar empresa (`PATCH /admin/business/:uuid/approve`).** O `admin_email` é validado (formato de e-mail) antes de qualquer gravação; inválido devolve 400 `E-mail inválido` e nada é criado. Para empregadores (`empregador`, `empregador_comercio`), só administradores aprovam (operador recebe 403 `Somente administradores podem aprovar empregadores.`; a aprovação de parceiros continua liberada a operadores), e a aprovação é recusada com 400 enquanto houver benefício pós-pago (`Item.item_category = pos_pago`) sem `cycle_end_day` em `employer_item_details`. A senha temporária tem 12 caracteres (maiúscula, minúscula e número, sem caracteres ambíguos), gerada com `crypto.randomInt`, e o login do usuário administrador é gravado em minúsculas.
+
 **Aprovar recarga pré-paga** (`POST /business/recharge-orders/approve`) passa a marcar também a transação `COMPANY_PRE_PAID_RECHARGE` ligada ao pedido (mesmo `provider_tx_id`) como `success`, junto com o pedido `PAID`.
 
 ## Agendamento de serviços

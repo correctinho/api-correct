@@ -24,10 +24,13 @@ export class ApproveBusinessController {
 
       const usecase = new ApproveBusinessUsecase(this.approveBusinessRepository, this.mailProvider);
 
-      const result = await usecase.execute({ uuid, admin_email });
+      const result = await usecase.execute({ uuid, admin_email, approver_is_admin: request.correctAdmin?.isAdmin === true });
 
       return response.status(200).json(result);
     } catch (error: any) {
+      if (error.statusCode) {
+        return response.status(error.statusCode).json({ error: error.message });
+      }
       if (error.message === 'Empresa não encontrada.') {
         return response.status(404).json({ error: error.message });
       }
