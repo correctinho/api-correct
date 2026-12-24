@@ -22,7 +22,8 @@ describe("ProcessCartPaymentUseCase", () => {
             findByPartnerId: jest.fn()
         };
         mockEcommerceCheckoutRepository = {
-            processCheckout: jest.fn()
+            processCheckout: jest.fn(),
+            setDeliveryExternalId: jest.fn()
         };
         mockDeliveryProvider = {
             createDelivery: jest.fn()
@@ -117,10 +118,12 @@ describe("ProcessCartPaymentUseCase", () => {
         });
 
         // checkout
+        const orderUuid = new Uuid().uuid;
         mockEcommerceCheckoutRepository.processCheckout.mockResolvedValue({
-            ecommerce_order_uuid: new Uuid().uuid,
+            ecommerce_order_uuid: orderUuid,
             delivery_status: "CREATED"
         });
+        mockDeliveryProvider.createDelivery.mockResolvedValue({ externalDeliveryId: "98765" });
 
         // Act
         const result = await processCartPaymentUseCase.execute(mockInput);
@@ -139,6 +142,8 @@ describe("ProcessCartPaymentUseCase", () => {
         expect(mockUserInfoRepository.find).toHaveBeenCalled();
         expect(mockEcommerceCheckoutRepository.processCheckout).toHaveBeenCalled();
         expect(mockDeliveryProvider.createDelivery).toHaveBeenCalled();
+        // O id da corrida na Machine é guardado no pedido, para o webhook achar a entrega
+        expect(mockEcommerceCheckoutRepository.setDeliveryExternalId).toHaveBeenCalledWith(orderUuid, "98765");
     });
 
     it("deve lançar erro se o carrinho não for encontrado", async () => {

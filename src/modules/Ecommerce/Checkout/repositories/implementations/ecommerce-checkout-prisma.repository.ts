@@ -228,4 +228,11 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
 
     return result;
   }
+
+  async setDeliveryExternalId(ecommerceOrderUuid: string, externalDeliveryId: string): Promise<void> {
+    await prismaClient.delivery.update({
+      where: { ecommerce_order_uuid: ecommerceOrderUuid },
+      data: { external_delivery_id: externalDeliveryId },
+    });
+  }
 }

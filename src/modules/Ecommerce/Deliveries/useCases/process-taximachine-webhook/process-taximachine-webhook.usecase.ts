@@ -1,64 +1,135 @@
+import { Prisma, DeliveryStatus, EcommerceOrderStatus } from '@prisma/client';
 import { prismaClient } from '../../../../../infra/databases/prisma.config';
-import { DeliveryStatus, EcommerceOrderStatus } from '@prisma/client';
 
+/**
+ * Códigos de status da Machine que mudam o estado da entrega.
+ * Os códigos AP (chegou ao local), ER (parada entregue), L e R são só avisos: ficam registrados, mas não mudam o status.
+ */
 const taxiMachineStatusMap: Record<string, DeliveryStatus> = {
     'D': DeliveryStatus.DISTRIBUTING,
     'G': DeliveryStatus.WAITING_ACCEPTANCE,
     'P': DeliveryStatus.PENDING,
-    'A': DeliveryStatus.ACCEPTED,
     'N': DeliveryStatus.NOT_ANSWERED,
+    'A': DeliveryStatus.ACCEPTED,
+    'S': DeliveryStatus.ON_HOLD,
+    'E': DeliveryStatus.IN_PROGRESS,
     'F': DeliveryStatus.FINISHED,
     'C': DeliveryStatus.CANCELLED,
+    'U': DeliveryStatus.GROUPED,
 };
+
+const finalDeliveryStatuses: DeliveryStatus[] = [DeliveryStatus.FINISHED, DeliveryStatus.CANCELLED];
+
+export type ProcessTaxiMachineWebhookResult =
+    | 'APPLIED'          // mudou o status da entrega
+    | 'RECORDED'         // evento só registrado (aviso sem mudança de status)
+    | 'DUPLICATE'        // event_id já recebido antes
+    | 'STALE'            // evento mais antigo que o último aplicado, ou entrega já finalizada/cancelada
+    | 'DELIVERY_NOT_FOUND'
+    | 'INVALID';
+
+interface NormalizedEvent {
+    requestId: string;
+    statusCode?: string;
+    statusLabel?: string;
+    stopId?: string;
+    eventId?: string;
+    eventAt?: Date;
+}
 
 export class ProcessTaxiMachineWebhookUseCase {
     constructor() {}
 
-    async execute(payload: any): Promise<void> {
-        // 1. Captura: Extrai o ID da raiz do body
-        const externalId = payload.id;
-        const rawStatus = payload.status;
+    /** Aceita o formato atual (request_id/status_code) e o antigo (id/status), que a Machine vai desativar. */
+    private normalize(payload: any): NormalizedEvent | null {
+        if (payload?.request_id !== undefined && payload?.request_id !== null) {
+            const eventAt = payload.datetime ? new Date(payload.datetime) : undefined;
+            return {
+                requestId: String(payload.request_id),
+                statusCode: payload.status_code ? String(payload.status_code) : undefined,
+                statusLabel: payload.status_label ? String(payload.status_label) : undefined,
+                stopId: payload.stop_id !== undefined && payload.stop_id !== null ? String(payload.stop_id) : undefined,
+                eventId: payload.event_id ? String(payload.event_id) : undefined,
+                eventAt: eventAt && !isNaN(eventAt.getTime()) ? eventAt : undefined,
+            };
+        }
+        if (payload?.id !== undefined && payload?.id !== null) {
+            return { requestId: String(payload.id), statusCode: payload.status ? String(payload.status) : undefined };
+        }
+        return null;
+    }
 
-        if (!externalId) {
-            console.error("Webhook recebido sem ID válido:", payload);
-            return; // Evita falhar a request para a TaxiMachine
+    async execute(payload: any): Promise<ProcessTaxiMachineWebhookResult> {
+        const event = this.normalize(payload);
+        if (!event) {
+            console.error('Webhook da Machine recebido sem identificador da solicitação:', payload);
+            return 'INVALID'; // responde 200 para a Machine não reenviar um evento que nunca vai funcionar
         }
 
-        // 3. Mapeamento de Status
-        const internalStatus = taxiMachineStatusMap[rawStatus] || DeliveryStatus.UNKNOWN;
-
-        // 2. Busca no Banco de dados usando a tipagem forte nativa
         const delivery = await prismaClient.delivery.findUnique({
-            where: { external_delivery_id: String(externalId) }
+            where: { external_delivery_id: event.requestId },
         });
+
+        // 1. Idempotência: o event_id é único; se já foi recebido, não faz nada.
+        if (event.eventId) {
+            try {
+                await prismaClient.deliveryWebhookEvent.create({
+                    data: {
+                        event_id: event.eventId,
+                        request_id: event.requestId,
+                        status_code: event.statusCode,
+                        status_label: event.statusLabel,
+                        stop_id: event.stopId,
+                        event_at: event.eventAt,
+                        payload: payload as Prisma.InputJsonValue,
+                        delivery_uuid: delivery?.uuid,
+                    },
+                });
+            } catch (err: any) {
+                if (err?.code === 'P2002') return 'DUPLICATE';
+                throw err;
+            }
+        }
 
         if (!delivery) {
-            console.warn(`Entrega com external_delivery_id ${externalId} não encontrada no banco.`);
-            return; // Retornamos para dar 200 OK na requisição e não prender a fila deles
+            console.warn(`Entrega com external_delivery_id ${event.requestId} não encontrada no banco.`);
+            return 'DELIVERY_NOT_FOUND';
         }
 
-        // 4. Atualização do status da Entrega
-        await prismaClient.delivery.update({
-            where: { uuid: delivery.uuid },
-            data: { status: internalStatus }
+        const newStatus = event.statusCode ? taxiMachineStatusMap[event.statusCode] : undefined;
+        if (!newStatus) {
+            if (event.statusCode && !['AP', 'ER', 'L', 'R'].includes(event.statusCode)) {
+                console.warn(`Status ${event.statusCode} da Machine desconhecido (entrega ${delivery.uuid}).`);
+            }
+            return 'RECORDED';
+        }
+
+        // 2. Eventos fora de ordem ou depois de a entrega terminar não podem desfazer o que já aconteceu.
+        if (event.eventAt && delivery.last_event_at && event.eventAt < delivery.last_event_at) return 'STALE';
+        if (finalDeliveryStatuses.includes(delivery.status) && delivery.status !== newStatus) return 'STALE';
+
+        // 3. Atualiza a entrega e, quando for o caso, o pedido (juntos).
+        await prismaClient.$transaction(async (tx) => {
+            await tx.delivery.update({
+                where: { uuid: delivery.uuid },
+                data: { status: newStatus, last_event_at: event.eventAt ?? new Date() },
+            });
+
+            const order = await tx.ecommerceOrder.findUnique({ where: { uuid: delivery.ecommerce_order_uuid }, select: { status: true } });
+            const orderIsClosed = order?.status === EcommerceOrderStatus.DELIVERED || order?.status === EcommerceOrderStatus.CANCELED;
+            if (!order || orderIsClosed) return;
+
+            let newOrderStatus: EcommerceOrderStatus | null = null;
+            if (newStatus === DeliveryStatus.FINISHED) newOrderStatus = EcommerceOrderStatus.DELIVERED;
+            else if (newStatus === DeliveryStatus.CANCELLED) newOrderStatus = EcommerceOrderStatus.CANCELED;
+            else if (newStatus === DeliveryStatus.IN_PROGRESS) newOrderStatus = EcommerceOrderStatus.IN_TRANSIT;
+
+            if (newOrderStatus) {
+                await tx.ecommerceOrder.update({ where: { uuid: delivery.ecommerce_order_uuid }, data: { status: newOrderStatus } });
+            }
         });
 
-        // 5. Transição para o E-commerce
-        if (internalStatus === DeliveryStatus.FINISHED) {
-            await prismaClient.ecommerceOrder.update({
-                where: { uuid: delivery.ecommerce_order_uuid },
-                data: { status: EcommerceOrderStatus.DELIVERED }
-            });
-            console.log(`Pedido E-commerce ${delivery.ecommerce_order_uuid} atualizado para DELIVERED.`);
-        } else if (internalStatus === DeliveryStatus.CANCELLED) {
-            await prismaClient.ecommerceOrder.update({
-                where: { uuid: delivery.ecommerce_order_uuid },
-                data: { status: EcommerceOrderStatus.CANCELED }
-            });
-            console.log(`Pedido E-commerce ${delivery.ecommerce_order_uuid} atualizado para CANCELED.`);
-        }
-
-        // Disparar eventos secundários adicionais (ex: Notificar Cliente via Socket) podem ser inseridos aqui
-        console.log(`Entrega ${delivery.uuid} (TaxiMachine ID: ${externalId}) atualizada para o status: ${internalStatus}`);
+        console.log(`Entrega ${delivery.uuid} (Machine ${event.requestId}) atualizada para ${newStatus}.`);
+        return 'APPLIED';
     }
 }

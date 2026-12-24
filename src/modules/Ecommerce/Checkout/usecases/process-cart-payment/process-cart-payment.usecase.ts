@@ -159,7 +159,7 @@ export class ProcessCartPaymentUseCase {
     try {
       if (freightAmount > 0 && originAddr && userInfo && cart.destination_address) {
         const dest = cart.destination_address;
-        await this.deliveryProvider.createDelivery({
+        const delivery = await this.deliveryProvider.createDelivery({
           transactionUuid: result.ecommerce_order_uuid,
           origin: {
             address: `${originAddr.line1}, ${originAddr.line2 || 'S/N'}`,
@@ -180,6 +180,8 @@ export class ProcessCartPaymentUseCase {
             lng: dest.longitude || 0
           }
         });
+        // Sem o id da corrida o webhook da Machine não consegue achar a entrega.
+        await this.ecommerceCheckoutRepository.setDeliveryExternalId(result.ecommerce_order_uuid, delivery.externalDeliveryId);
       }
     } catch (e: any) {
       console.warn("Aviso: Falha ao tentar acionar o sistema de entrega. Intervenção manual necessária.", {

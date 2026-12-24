@@ -27,13 +27,14 @@ export class TaxiMachineProvider implements IDeliveryProvider {
         const payload = {
             forma_pagamento: 'F',
             empresa_id: Number(process.env.TAXIMACHINE_EMPRESA_ID),
-            coleta: {
-                endereco_coleta: input.origin.address,
-                bairro_coleta: input.origin.neighborhood,
-                cidade_coleta: input.origin.city,
-                estado_coleta: input.origin.state,
-                lat_coleta: input.origin.lat,
-                lng_coleta: input.origin.lng,
+            // Formato da documentação da Machine (abrirSolicitacao). Confirmar na homologação quando disponível.
+            partida: {
+                endereco: input.origin.address,
+                bairro: input.origin.neighborhood,
+                cidade: input.origin.city,
+                estado: input.origin.state,
+                lat: input.origin.lat,
+                lng: input.origin.lng,
             },
             paradas: [
                 {
