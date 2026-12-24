@@ -1,5 +1,6 @@
 import { expireSubscriptionsJob, processGracePeriodJob } from '../../modules/CronJobs/Subscriptions';
 import { generateEmployerInvoicesJob } from '../../modules/CronJobs/Invoices/GenerateInvoicesJob';
+import { expireEcommerceOrdersJob } from '../../modules/CronJobs/Ecommerce';
 import { prismaClient } from '../databases/prisma.config';
 import { CronManager } from './CronManager'; // Ajuste o caminho
 
@@ -26,6 +27,8 @@ export function setupCronJobs(): void {
 
   // Job 2: Geração de faturas para empregadores (Billing loop)
   cronManager.registerJob(generateEmployerInvoicesJob);
+  // Job 3: Expirar pedidos de entrega (prazo da loja e corrida sem entregador)
+  cronManager.registerJob(expireEcommerceOrdersJob);
   // const sendEmailJob = new SendEmailJob(mailProvider);
   // cronManager.registerJob(sendEmailJob);
 

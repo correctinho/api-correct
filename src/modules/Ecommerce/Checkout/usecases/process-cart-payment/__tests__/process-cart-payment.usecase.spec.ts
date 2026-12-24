@@ -12,6 +12,7 @@ describe("ProcessCartPaymentUseCase", () => {
     let mockUserInfoRepository: any;
 
     beforeEach(() => {
+        process.env.DELIVERY_ENABLED = 'true';
         mockCartRepository = {
             findCartById: jest.fn()
         };
@@ -22,7 +23,8 @@ describe("ProcessCartPaymentUseCase", () => {
             findByPartnerId: jest.fn()
         };
         mockEcommerceCheckoutRepository = {
-            processCheckout: jest.fn()
+            processCheckout: jest.fn(),
+            setDeliveryExternalId: jest.fn()
         };
         mockDeliveryProvider = {
             createDelivery: jest.fn()
@@ -85,7 +87,7 @@ describe("ProcessCartPaymentUseCase", () => {
             user_info_uuid: { uuid: mockInput.appUserInfoID },
             status: "active",
             item_category: "pre_pago",
-            balance: 2000, // 20 reais, suficiente para cobrir frete + itens (1500)
+            balance: 20, // 20 reais (a entidade devolve reais), suficiente para cobrir frete + itens (1500 centavos)
             item_uuid: { uuid: benefitUuid }
         });
 
@@ -95,6 +97,8 @@ describe("ProcessCartPaymentUseCase", () => {
             dispatch_address_uuid: new Uuid().uuid,
             cashback_tax: 0,
             admin_tax: 0,
+            admin_tax_raw: 0,
+            marketing_tax_raw: 0,
             marketing_tax: 0,
             market_place_tax: 0
         });
@@ -115,9 +119,12 @@ describe("ProcessCartPaymentUseCase", () => {
         });
 
         // checkout
+        const orderUuid = new Uuid().uuid;
         mockEcommerceCheckoutRepository.processCheckout.mockResolvedValue({
-            ecommerce_order_uuid: new Uuid().uuid,
-            delivery_status: "CREATED"
+            ecommerce_order_uuid: orderUuid,
+            delivery_status: "CREATED",
+            order_status: "AWAITING_STORE_CONFIRMATION",
+            confirmation_deadline: "2026-12-24T12:10:00.000Z"
         });
 
         // Act
@@ -136,7 +143,10 @@ describe("ProcessCartPaymentUseCase", () => {
         expect(mockCompanyAddressRepository.findById).toHaveBeenCalled();
         expect(mockUserInfoRepository.find).toHaveBeenCalled();
         expect(mockEcommerceCheckoutRepository.processCheckout).toHaveBeenCalled();
-        expect(mockDeliveryProvider.createDelivery).toHaveBeenCalled();
+        // Com frete, o pedido espera a loja confirmar: a corrida NÃO é aberta no checkout
+        expect(mockDeliveryProvider.createDelivery).not.toHaveBeenCalled();
+        expect(result.order_status).toBe("AWAITING_STORE_CONFIRMATION");
+        expect(result.confirmation_deadline).toBe("2026-12-24T12:10:00.000Z");
     });
 
     it("deve lançar erro se o carrinho não for encontrado", async () => {
@@ -198,7 +208,7 @@ describe("ProcessCartPaymentUseCase", () => {
             user_info_uuid: { uuid: mockInput.appUserInfoID },
             status: "active",
             item_category: "pre_pago",
-            balance: 1000, // Apenas 10 reais na conta
+            balance: 10, // Apenas 10 reais na conta (a entidade devolve reais)
             item_uuid: { uuid: benefitUuid }
         });
 

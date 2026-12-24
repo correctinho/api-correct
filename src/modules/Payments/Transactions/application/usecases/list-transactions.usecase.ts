@@ -20,7 +20,8 @@ export class ListTransactionsUsecase {
     const mappedData = transactions.map((t: any) => ({
       uuid: t.uuid,
       amount: (t.original_price ?? 0) / 100,            // Valor Bruto
-      net_price: (t.net_price ?? 0) / 100,              // Valor Líquido
+      net_price: (t.net_price ?? 0) / 100,              // Valor pago pelo usuário (após descontos)
+      partner_net_amount: t.partner_net_amount == null ? null : t.partner_net_amount / 100, // Repasse real ao parceiro
       platform_fee: (t.platform_net_fee_amount ?? 0) / 100, // Lucro Correct
       cashback: (t.cashback ?? 0) / 100,                // NOVO: Cashback pago
       transaction_type: t.transaction_type,
@@ -41,6 +42,7 @@ export class ListTransactionsUsecase {
         financial_summary: {
           total_amount: aggregates.total_original_price_cents / 100,
           total_net_price: aggregates.total_net_price_cents / 100,
+          total_partner_net: aggregates.total_partner_net_cents / 100,
           total_platform_fee: aggregates.total_platform_fee_cents / 100,
           total_cashback: aggregates.total_cashback_cents / 100,
         }

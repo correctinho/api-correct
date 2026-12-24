@@ -15,6 +15,11 @@ export class QuoteCartFreightUseCase {
     ) { }
 
     async execute(input: QuoteCartFreightInput): Promise<QuoteCartFreightOutput> {
+        // Chave geral das entregas: desligada, não há cotação (o cliente não vê frete que não poderá pagar).
+        if (process.env.DELIVERY_ENABLED !== 'true') {
+            throw new CustomError("Entrega indisponível no momento.", 503);
+        }
+
         const cartId = new Uuid(input.cart_uuid);
         const cart = await this.cartRepository.findCartById(cartId);
 

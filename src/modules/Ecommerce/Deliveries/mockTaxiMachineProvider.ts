@@ -4,6 +4,7 @@ export class MockTaxiMachineDeliveryProvider implements IDeliveryProvider {
     quoteDelivery(input: QuoteDeliveryInput): Promise<QuoteDeliveryOutput> {
         throw new Error("Method not implemented.");
     }
+    async cancelDelivery(_id: string): Promise<void> {}
     async createDelivery(data: any): Promise<any> {
         // Simulando o delay de uma chamada de rede (ex: 300ms)
         await new Promise((resolve) => setTimeout(resolve, 300));

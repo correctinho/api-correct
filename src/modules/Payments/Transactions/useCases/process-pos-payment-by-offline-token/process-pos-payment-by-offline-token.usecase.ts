@@ -76,7 +76,8 @@ export class ProcessPOSTransactionWithOfflineTokenUsecase {
     const transactionEntity = TransactionEntity.create(transactionDataForEntity);
 
     // 6. Calcular taxas e setar IDs
-    transactionEntity.setPartnerCashbackPercentage(partnerConfig.cashback_tax);
+    // O getter devolve o percentual já dividido por 10000; a entidade trabalha com o valor escalado.
+    transactionEntity.setPartnerCashbackPercentage(Math.round((partnerConfig.cashback_tax || 0) * 10000));
     transactionEntity.calculateFeePercentage(partnerConfig.admin_tax_raw, partnerConfig.marketing_tax_raw);
     transactionEntity.calculateFee();
     transactionEntity.changeFavoredBusinessInfoUuid(new Uuid(data.business_info_uuid));

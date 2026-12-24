@@ -42,6 +42,10 @@ export class DashboardPrismaRepository implements IDashboardRepository {
     });
   }
 
+  async getTotalBranches(): Promise<number> {
+    return prismaClient.branchInfo.count();
+  }
+
   async getTopBranchesByTransactions(startDate: string, endDate: string, limit: number): Promise<any[]> {
     // We use a raw query because grouping by a nested relation isn't natively supported in a single findMany.
     // We want the branch_info of the favored partner business_info for successful transactions.

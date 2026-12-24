@@ -28,6 +28,7 @@ import { lookupProductByEanController } from "../../modules/Ecommerce/Products/u
 import { quoteCartFreightController } from "../../modules/Ecommerce/Carts/usecases/quote-cart-freight";
 import { getAddressFromCoordsController } from "../../modules/Ecommerce/Address/useCases/get-address-from-coords";
 import { processCartPaymentController } from "../../modules/Ecommerce/Checkout/usecases/process-cart-payment";
+import { orderActionsController } from "../../modules/Ecommerce/Orders/usecases";
 import { requireRole } from "../../infra/shared/middlewares/CompanyAdmin/role.middleware";
 
 const ecommerceRouter = Router()
@@ -128,6 +129,22 @@ ecommerceRouter.post('/ecommerce/cart/:uuid/quote-freight', appUserIsAuth, async
 // reverse geocode
 ecommerceRouter.get('/address/reverse', async (request, response) => {
   await getAddressFromCoordsController.handle(request, response)
+})
+
+// Pedidos com entrega: lista da loja (tela "Pedidos") e lista do cliente (acompanhamento no app)
+ecommerceRouter.get('/ecommerce/orders/business', companyIsAuth, requireRole(['sales']), async (request, response) => {
+  await orderActionsController.listForBusiness(request, response)
+})
+ecommerceRouter.get('/ecommerce/orders/mine', appUserIsAuth, async (request, response) => {
+  await orderActionsController.listForUser(request, response)
+})
+
+// A loja confirma ou recusa um pedido com entrega (prazo de 10 minutos)
+ecommerceRouter.post('/ecommerce/orders/:uuid/confirm', companyIsAuth, requireRole(['sales']), async (request, response) => {
+  await orderActionsController.confirm(request, response)
+})
+ecommerceRouter.post('/ecommerce/orders/:uuid/reject', companyIsAuth, requireRole(['sales']), async (request, response) => {
+  await orderActionsController.reject(request, response)
 })
 
 // process cart payment

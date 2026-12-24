@@ -1,5 +1,6 @@
 import { CustomError } from "../../../../../errors/custom.error";
 import { prismaClient } from "../../../../../infra/databases/prisma.config";
+import { PARTNER_SALE_TYPES } from "../../infra/databases/prisma/repositories/list-transactions.prisma.repository";
 
 export class GetAdminTransactionDetailsUseCase {
   async execute(transactionUuid: string): Promise<any> {
@@ -35,6 +36,9 @@ export class GetAdminTransactionDetailsUseCase {
       orderBy: { created_at: "asc" },
     });
 
+    // Repasse ao parceiro (null quando não houve repasse, ex.: recargas e adesões)
+    const partnerNetAmount = PARTNER_SALE_TYPES.includes(transaction.transaction_type as any) ? transaction.partner_credit_amount : null;
+
     // Montar o objeto de resposta
     const response = {
       header: {
@@ -51,6 +55,8 @@ export class GetAdminTransactionDetailsUseCase {
         net_price: transaction.net_price,
         platform_fee: transaction.platform_net_fee_amount,
         cashback: transaction.cashback,
+        // Repasse ao parceiro (valor creditado; em pós-pago o crédito é liberado depois, veja Contabilidade)
+        partner_net_amount: partnerNetAmount,
       },
       payer: transaction.UserItem ? {
         name: transaction.UserItem.UserInfo?.full_name || "Não informado",

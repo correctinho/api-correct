@@ -454,7 +454,8 @@ export class CartPrismaRepository implements ICartRepository {
                     // Passo 2: Upsert dos itens que estão na entidade
                     upsert: itemsData.map(item => ({
                         where: { cart_product_unique: { cart_uuid: cartJson.uuid, product_uuid: item.product_uuid } },
-                        update: { quantity: item.quantity },
+                        // deleted_at: null reativa a linha do mesmo produto caso ela tenha sido apagada antes (chave única carrinho+produto)
+                        update: { quantity: item.quantity, deleted_at: null },
                         create: { uuid: item.uuid, product_uuid: item.product_uuid, quantity: item.quantity },
                     }))
                 }

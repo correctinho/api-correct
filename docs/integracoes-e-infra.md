@@ -21,6 +21,8 @@
 | Sentry | Erros e desempenho | `infra/sentry` | `SENTRY_DSN` |
 | Geocodificação | Coordenadas de endereços | `utils/geocoder.ts` | `GOOGLE_MAPS_API_KEYS` |
 
+**Documentação da TaxiMachine (Machine Delivery):** https://documenter.getpostman.com/view/30402848/2s9YkgDkKa (coleção Postman publicada; consulte antes de mexer em `providers/deliveries`, no webhook ou na cotação de frete).
+
 Os caminhos `providers/` são relativos a `src/infra/`. Há implementações de armazenamento em MinIO e Supabase no código; o padrão em uso é o R2.
 
 ## Outras variáveis

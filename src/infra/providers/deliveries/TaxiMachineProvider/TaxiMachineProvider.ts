@@ -24,16 +24,22 @@ export class TaxiMachineProvider implements IDeliveryProvider {
     }
 
     async createDelivery(input: CreateDeliveryInput): Promise<CreateDeliveryOutput> {
+        // Sem o motivo de cancelamento não dá para cancelar uma corrida que ninguém aceitar (o dinheiro ficaria retido).
+        // Por isso recusamos abrir a corrida antes de criá-la na Machine.
+        if (!Number(process.env.DELIVERY_CANCEL_REASON_ID)) {
+            throw new Error('DELIVERY_CANCEL_REASON_ID não configurada: corrida não aberta.');
+        }
         const payload = {
             forma_pagamento: 'F',
             empresa_id: Number(process.env.TAXIMACHINE_EMPRESA_ID),
-            coleta: {
-                endereco_coleta: input.origin.address,
-                bairro_coleta: input.origin.neighborhood,
-                cidade_coleta: input.origin.city,
-                estado_coleta: input.origin.state,
-                lat_coleta: input.origin.lat,
-                lng_coleta: input.origin.lng,
+            // Formato da documentação da Machine (abrirSolicitacao). Confirmar na homologação quando disponível.
+            partida: {
+                endereco: input.origin.address,
+                bairro: input.origin.neighborhood,
+                cidade: input.origin.city,
+                estado: input.origin.state,
+                lat: input.origin.lat,
+                lng: input.origin.lng,
             },
             paradas: [
                 {
@@ -57,6 +63,13 @@ export class TaxiMachineProvider implements IDeliveryProvider {
         return {
             externalDeliveryId: String(data.id_mch),
         };
+    }
+
+    async cancelDelivery(externalDeliveryId: string): Promise<void> {
+        // O motivo_id vem de uma lista da Machine; definir o valor correto com eles (ver docs/entregas-machine/fase-a2-desenho.md).
+        const motivoId = Number(process.env.DELIVERY_CANCEL_REASON_ID);
+        if (!motivoId) throw new Error('DELIVERY_CANCEL_REASON_ID não configurada: não é possível cancelar a corrida na Machine.');
+        await taxiMachineApi.post('/api/integracao/cancelar', { id_mch: Number(externalDeliveryId), motivo_id: motivoId });
     }
 
     async registerWebhook(url: string, type: 'posicao' | 'status'): Promise<any> {

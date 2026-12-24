@@ -20,7 +20,8 @@
     "build": "npm run generate && npm run tsc",
     "vercel-build": "npm run build",
     "postinstall": "npm run generate",
-    "seed:sales": "ts-node src/scripts/seed-partner-sales.ts"
+    "seed:sales": "ts-node src/scripts/seed-partner-sales.ts",
+    "seed:delivery-partner": "ts-node src/scripts/create-delivery-partner.ts"
   },
   "devDependencies": {
     "@swc/cli": "^0.4.0",

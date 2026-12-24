@@ -10,7 +10,6 @@ import { InputProcessCartPaymentDTO, OutputProcessCartPaymentDTO } from "./proce
 import { TransactionEntity } from "../../../../Payments/Transactions/entities/transaction-order.entity";
 import { ICompanyAddressRepository } from "../../../../Company/CompanyAddress/repositories/company-address.repository";
 import { IAppUserInfoRepository } from "../../../../AppUser/AppUserManagement/repositories/app-user-info.repository";
-import { prismaClient } from "../../../../../infra/databases/prisma.config";
 
 export class ProcessCartPaymentUseCase {
   constructor(
@@ -21,6 +20,7 @@ export class ProcessCartPaymentUseCase {
     private deliveryProvider: IDeliveryProvider,
     private companyAddressRepository: ICompanyAddressRepository, // INJEÇÃO RESTAURADA: Mantendo os domínios separados!
     private userInfoRepository: IAppUserInfoRepository,
+    private orderNotifier?: { notifyNewOrder(orderUuid: string): Promise<void> },
   ) { }
 
   async execute(data: InputProcessCartPaymentDTO): Promise<OutputProcessCartPaymentDTO> {
@@ -69,6 +69,11 @@ export class ProcessCartPaymentUseCase {
     const freightAmount = cart.freight_amount || 0;
     const totalAmount = productsTotal + freightAmount;
 
+    // Chave geral das entregas: desligada, nenhuma compra com frete é aceita (nada é debitado).
+    if (freightAmount > 0 && process.env.DELIVERY_ENABLED !== 'true') {
+      throw new CustomError("Entrega indisponível no momento.", 503);
+    }
+
     // if (freightAmount > 0) {
     //   if (!cart.freight_quoted_at) {
     //     throw new CustomError("Cotação de frete inválida. Calcule novamente.", 400);
@@ -79,7 +84,9 @@ export class ProcessCartPaymentUseCase {
     //   }
     // }
 
-    if (userItem.balance < totalAmount) {
+    // A entidade devolve o saldo em reais; o total do carrinho está em centavos.
+    const userBalanceInCents = Math.round(userItem.balance * 100);
+    if (userBalanceInCents < totalAmount) {
       throw new CustomError("Saldo insuficiente para realizar esta compra.", 403);
     }
 
@@ -116,7 +123,8 @@ export class ProcessCartPaymentUseCase {
     }
 
     // 5. Instancia a TransactionEntity com os valores totais
-    const transactionEntity = TransactionEntity.create({
+    // O total do carrinho está em centavos, por isso createFromCents (o create espera reais).
+    const transactionEntity = TransactionEntity.createFromCents({
       original_price: totalAmount,
       discount_percentage: 0,
       net_price: totalAmount,
@@ -127,9 +135,12 @@ export class ProcessCartPaymentUseCase {
     });
 
     // 6. Injeta as Taxas e o Cashback Configuradas na Loja
-    transactionEntity.setPartnerCashbackPercentage(partnerConfig.cashback_tax || 0);
+    // A entidade de transação trabalha com percentuais escalados (x10000, ex.: 2,5% = 25000);
+    // os getters sem "_raw" do PartnerConfig já vêm divididos, então voltamos à escala original.
+    const toScaled = (percentage?: number) => Math.round((percentage || 0) * 10000);
+    transactionEntity.setPartnerCashbackPercentage(toScaled(partnerConfig.cashback_tax));
 
-    const totalFeePercentage = (partnerConfig.admin_tax || 0) + (partnerConfig.marketing_tax || 0) + (partnerConfig.market_place_tax || 0);
+    const totalFeePercentage = partnerConfig.admin_tax_raw + partnerConfig.marketing_tax_raw + toScaled(partnerConfig.market_place_tax);
     transactionEntity.calculateFeePercentage(totalFeePercentage, 0);
 
     // 7. A MÁGICA SEGURA: Calcula as taxas excluindo o frete
@@ -149,50 +160,20 @@ export class ProcessCartPaymentUseCase {
       isPrePaid
     });
 
-    // 9. Integração com Delivery 
-    try {
-      if (freightAmount > 0 && originAddr && userInfo && cart.destination_address) {
-        const dest = cart.destination_address;
-        await this.deliveryProvider.createDelivery({
-          transactionUuid: result.ecommerce_order_uuid,
-          origin: {
-            address: `${originAddr.line1}, ${originAddr.line2 || 'S/N'}`,
-            neighborhood: originAddr.neighborhood,
-            city: originAddr.city,
-            state: originAddr.state,
-            lat: originAddr.latitude || 0,
-            lng: originAddr.longitude || 0,
-          },
-          destination: {
-            name: userInfo.full_name,
-            phone: userInfo.phone,
-            address: `${dest.line1}, ${dest.line2 || 'S/N'}`,
-            neighborhood: dest.neighborhood,
-            city: dest.city,
-            state: dest.state,
-            lat: dest.latitude || 0,
-            lng: dest.longitude || 0
-          }
-        });
-      }
-    } catch (e: any) {
-      console.warn("Aviso: Falha ao tentar acionar o sistema de entrega. Intervenção manual necessária.", {
-        order_uuid: result.ecommerce_order_uuid,
-        error: e.message,
-        stack: e.stack
-      });
-      // Atualiza o status para sinalizar falha na API de entrega
-      // result.delivery_status = 'PENDING_DISPATCH';
-      // await prismaClient.delivery.updateMany({
-      //   where: { ecommerce_order_uuid: result.ecommerce_order_uuid },
-      //   data: { status: 'PENDING_DISPATCH' }
-      // });
+    // 8.1 Avisa a loja que há um pedido esperando confirmação (não bloqueia nem derruba o checkout)
+    if (result.order_status === 'AWAITING_STORE_CONFIRMATION' && this.orderNotifier) {
+      await this.orderNotifier.notifyNewOrder(result.ecommerce_order_uuid);
     }
+
+    // 9. A corrida na Machine NÃO é aberta aqui: só depois que a loja confirma o pedido
+    // (Orders/usecases/confirm-order). Até lá o dinheiro fica em custódia.
 
     return {
       ecommerce_order_uuid: result.ecommerce_order_uuid,
       transaction_uuid: transactionEntity.uuid.uuid,
-      delivery_status: result.delivery_status
+      delivery_status: result.delivery_status,
+      order_status: result.order_status,
+      confirmation_deadline: result.confirmation_deadline
     };
   }
 }

@@ -45,6 +45,11 @@ export class ListUserRequestsUsecase {
                         name: product ? product.name : "Serviço Desconhecido"
                     },
 
+                    // Horário confirmado pelo usuário (o slot marcado como selecionado)
+                    scheduled_date: entity.status === 'CONFIRMED'
+                        ? (entity.suggestedSlots.find(slot => slot.isSelected)?.startDatetime.toISOString() ?? null)
+                        : null,
+
                     // Mapeia as janelas que o usuário pediu
                     requested_windows: entity.requestedWindows.map(window => ({
                         date: window.date.toISOString().split('T')[0],

@@ -6,6 +6,7 @@ export interface AggregatedFinancials {
   total_net_price_cents: number;
   total_platform_fee_cents: number;
   total_cashback_cents: number;
+  total_partner_net_cents: number;
 }
 
 export interface IListTransactionsRepository {

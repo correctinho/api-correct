@@ -366,6 +366,9 @@ export class TransactionEntity {
         partnerCashbackAmountBI = rawPartnerCashbackBI / 1000000n;
       }
     }
+    // O cashback do parceiro é pago pela loja: sai do repasse dela. Nunca passa do que ela recebe (valor - taxa).
+    const maxPartnerCashbackBI = netPriceBI - calculatedFeeBI;
+    if (partnerCashbackAmountBI > maxPartnerCashbackBI) partnerCashbackAmountBI = maxPartnerCashbackBI > 0n ? maxPartnerCashbackBI : 0n;
     totalCashbackForUserBI += partnerCashbackAmountBI;
 
     // 3. Cashback da Plataforma (Fixo em 20% sobre a TAXA da plataforma)
@@ -382,7 +385,8 @@ export class TransactionEntity {
 
     // 4. Consolidação dos Valores
     this._cashback = Number(totalCashbackForUserBI);
-    this._partner_credit_amount = Number(netPriceBI - calculatedFeeBI);
+    // Parceiro recebe: valor - taxa da plataforma - cashback que a loja oferece ao cliente.
+    this._partner_credit_amount = Number(netPriceBI - calculatedFeeBI - partnerCashbackAmountBI);
 
     // O que a plataforma realmente ganha: Taxa Bruta - Cashback que ela deu
     this._platform_net_fee_amount = Number(calculatedFeeBI - platformCashbackAmountBI);
@@ -431,6 +435,9 @@ export class TransactionEntity {
         partnerCashbackAmountBI = rawPartnerCashbackBI / 1000000n;
       }
     }
+    // O cashback do parceiro é pago pela loja: sai do repasse dela. Nunca passa do que ela recebe (produtos - taxa).
+    const maxPartnerCashbackBI = productPriceBI - calculatedFeeBI;
+    if (partnerCashbackAmountBI > maxPartnerCashbackBI) partnerCashbackAmountBI = maxPartnerCashbackBI > 0n ? maxPartnerCashbackBI : 0n;
     totalCashbackForUserBI += partnerCashbackAmountBI;
 
     // 3. Cashback da Plataforma
@@ -447,9 +454,9 @@ export class TransactionEntity {
     // 4. Consolidação dos Valores
     this._cashback = Number(totalCashbackForUserBI);
 
-    // O Vendedor (Parceiro) recebe APENAS o valor dos produtos líquidos de taxas.
+    // O Vendedor (Parceiro) recebe os produtos, menos a taxa da plataforma e menos o cashback que ele oferece.
     // O Frete será enviado para a Muralha no Repositório.
-    this._partner_credit_amount = Number(productPriceBI - calculatedFeeBI);
+    this._partner_credit_amount = Number(productPriceBI - calculatedFeeBI - partnerCashbackAmountBI);
 
     // O que a plataforma realmente ganha: Taxa Bruta - Cashback que ela deu
     this._platform_net_fee_amount = Number(calculatedFeeBI - platformCashbackAmountBI);
@@ -596,6 +603,28 @@ export class TransactionEntity {
     return new TransactionEntity(props);
   }
   // --- Static factory method (optional but good practice) ---
+  /**
+   * Igual ao `create`, mas os valores monetários (`original_price` e `net_price`) já chegam em
+   * CENTAVOS (ex.: total do carrinho). O `create` espera reais e multiplica por 100.
+   */
+  static createFromCents(command: TransactionCreateCommand): TransactionEntity {
+    const props: TransactionProps = {
+      ...command,
+      original_price: Math.round(command.original_price),
+      discount_percentage: command.discount_percentage * 10000,
+      net_price: Math.round(command.net_price),
+      status: TransactionStatus.pending,
+      fee_percentage: 0,
+      fee_amount: 0,
+      cashback: 0,
+      partner_credit_amount: 0,
+      platform_net_fee_amount: 0
+    };
+    const entity = new TransactionEntity(props);
+    entity.validate();
+    return entity;
+  }
+
   static create(command: TransactionCreateCommand): TransactionEntity {
     // 1. Prepara os 'props' escalonando APENAS os dados de entrada
     const props: TransactionProps = {

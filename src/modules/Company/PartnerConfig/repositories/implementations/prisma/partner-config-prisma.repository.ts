@@ -113,6 +113,7 @@ export class PartnerConfigPrismaRepository implements IPartnerConfigRepository {
       description: config.description || undefined,
       sales_type: config.sales_type || undefined,
       cashback_tax: config.cashback_tax || 0,
+      dispatch_address_uuid: config.dispatch_address_uuid || undefined,
       pending_admin_tax: config.pending_admin_tax || undefined,
       pending_marketing_tax: config.pending_marketing_tax || undefined,
       pending_use_marketing: config.pending_use_marketing || undefined,

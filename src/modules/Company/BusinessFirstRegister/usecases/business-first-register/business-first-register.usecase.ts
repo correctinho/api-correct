@@ -10,6 +10,7 @@ import { PartnerCategory, PartnerConfigEntity } from "../../../PartnerConfig/ent
 import { BusinessRegisterEntity } from "../../entities/business-first-register.entity";
 import { IBusinessFirstRegisterRepository } from "../../repositories/business-first-register.repository";
 import { InputBusinessFirstRegisterDTO, OutputBusinessFirstRegisterDTO } from "./dto/business-first-register.dto";
+import { DocumentValidator } from "../../../../../utils/document-validation";
 const { awsSendMessage } = require('../../../../../infra/aws/sqs/sender.config.js')
 
 export class CreateBusinessRegisterUsecase {
@@ -21,6 +22,15 @@ export class CreateBusinessRegisterUsecase {
   ) { }
 
   async execute(data: InputBusinessFirstRegisterDTO): Promise<OutputBusinessFirstRegisterDTO> {
+    // Documentos com dígitos verificadores válidos; gravados só com dígitos (CNPJ pode ter letras).
+    const validator = new DocumentValidator();
+    data.document = data.business_type === 'autonomo_comercio'
+      ? validator.validator(data.document)
+      : validator.cnpj(data.document);
+    if (data.legal_representative_cpf) {
+      data.legal_representative_cpf = validator.validator(data.legal_representative_cpf);
+    }
+
     const register = await BusinessRegisterEntity.create(data);
     const findBusiness = await this.companyDataRepository.findByDocument(register.document);
     if (findBusiness) throw new CustomError("Business already registered", 409);

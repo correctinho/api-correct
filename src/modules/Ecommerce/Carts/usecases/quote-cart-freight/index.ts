@@ -2,12 +2,12 @@ import { QuoteCartFreightController } from "./quote-cart-freight.controller";
 import { QuoteCartFreightUseCase } from "./quote-cart-freight.usecase";
 import { CartPrismaRepository } from "../../repositories/implementations/cart-prisma.repository";
 import { PartnerConfigPrismaRepository } from "../../../../Company/PartnerConfig/repositories/implementations/prisma/partner-config-prisma.repository";
-import { TaxiMachineProvider } from "../../../../../infra/providers/deliveries/TaxiMachineProvider/TaxiMachineProvider";
+import { DeliveryProviderSelector } from "../../../../../infra/providers/deliveries/DeliveryProviderSelector";
 
 // 1. Instanciamos os repositórios e provedores (Infraestrutura)
 const cartRepository = new CartPrismaRepository();
 const partnerConfigRepository = new PartnerConfigPrismaRepository();
-const deliveryProvider = new TaxiMachineProvider();
+const deliveryProvider = new DeliveryProviderSelector();
 
 // 2. Injetamos as dependências no UseCase (Domínio)
 const quoteCartFreightUseCase = new QuoteCartFreightUseCase(

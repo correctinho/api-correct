@@ -17,5 +17,10 @@ export interface IEcommerceCheckoutRepository {
   processCheckout(data: ProcessCheckoutData): Promise<{
     ecommerce_order_uuid: string;
     delivery_status: string;
+    order_status: string;
+    confirmation_deadline: string | null; // só pedidos com entrega
   }>;
+
+  /** Guarda o id da corrida na Machine (id_mch) na entrega do pedido, para o webhook achá-la depois. */
+  setDeliveryExternalId(ecommerceOrderUuid: string, externalDeliveryId: string): Promise<void>;
 }

@@ -11,6 +11,8 @@ describe('E2E - Refund Partner Sales (Cancelamentos)', () => {
     let correctAdminToken: string;
     let businessInfoId: string;
     let userItemId: string;
+    let cashbackUserItemId: string;
+    const cashbackItemId = uuidV4();
     let transactionId: string;
     let correctAccountId: string;
 
@@ -18,6 +20,7 @@ describe('E2E - Refund Partner Sales (Cancelamentos)', () => {
         // 1. Setup IDs
         businessInfoId = uuidV4();
         userItemId = uuidV4();
+        cashbackUserItemId = uuidV4();
         transactionId = uuidV4();
         const addressId = uuidV4();
         const itemId = uuidV4();
@@ -124,6 +127,28 @@ describe('E2E - Refund Partner Sales (Cancelamentos)', () => {
             }
         });
 
+        // Carteira "Correct" do usuário, onde o cashback foi creditado
+        await prismaClient.item.create({
+            data: {
+                uuid: cashbackItemId,
+                name: 'Correct Cashback Teste',
+                description: 'Carteira de cashback para testes de estorno',
+                item_type: 'gratuito',
+                item_category: 'pre_pago',
+                created_at: newDateF(new Date())
+            }
+        });
+        await prismaClient.userItem.create({
+            data: {
+                uuid: cashbackUserItemId,
+                user_info_uuid: userInfoId,
+                item_uuid: cashbackItemId,
+                balance: 3000, // 30 reais
+                status: 'active',
+                item_name: 'Correct',
+            }
+        });
+
         // 5. Criar a Transação original
         await prismaClient.transactions.create({
             data: {
@@ -168,8 +193,8 @@ describe('E2E - Refund Partner Sales (Cancelamentos)', () => {
         await prismaClient.correctAccountHistory.deleteMany();
         await prismaClient.userItemHistory.deleteMany();
 
-        await prismaClient.userItem.deleteMany({ where: { uuid: userItemId } });
-        await prismaClient.item.deleteMany({ where: { name: 'Vale Estorno' } });
+        await prismaClient.userItem.deleteMany({ where: { uuid: { in: [userItemId, cashbackUserItemId] } } });
+        await prismaClient.item.deleteMany({ where: { name: { in: ['Vale Estorno', 'Correct Cashback Teste'] } } });
         await prismaClient.userInfo.deleteMany({ where: { full_name: 'Test User' } });
 
         await prismaClient.businessAccount.deleteMany({ where: { business_info_uuid: businessInfoId } });
@@ -209,15 +234,19 @@ describe('E2E - Refund Partner Sales (Cancelamentos)', () => {
         const userItem = await prismaClient.userItem.findUnique({
             where: { uuid: userItemId }
         });
-        // Saldo inicial 2000. Adiciona líquido: original(10000) - cashback(500) = 9500
-        expect(userItem?.balance).toBe(2000 + 9500);
+        // Saldo inicial 2000. Devolve o que o usuário pagou (net_price = 10000)
+        expect(userItem?.balance).toBe(2000 + 10000);
+
+        // O cashback (500) é retirado da carteira "Correct", não do benefício usado na compra
+        const cashbackWallet = await prismaClient.userItem.findUnique({ where: { uuid: cashbackUserItemId } });
+        expect(cashbackWallet?.balance).toBe(3000 - 500);
 
         // ASSERT HISTORIES
         const userHistory = await prismaClient.userItemHistory.findFirst({
             where: { related_transaction_uuid: transactionId, event_type: 'REFUND_RECEIVED' }
         });
         expect(userHistory).toBeDefined();
-        expect(userHistory?.amount).toBe(9500);
+        expect(userHistory?.amount).toBe(10000);
 
         const partnerHistory = await prismaClient.businessAccountHistory.findFirst({
             where: { related_transaction_uuid: transactionId, event_type: 'REFUND_ISSUED' }
@@ -283,6 +312,10 @@ describe('E2E - Refund Partner Sales (Cancelamentos)', () => {
             where: { uuid: userItemId },
             data: { balance: 2000 }
         });
+        await prismaClient.userItem.update({
+            where: { uuid: cashbackUserItemId },
+            data: { balance: 3000 }
+        });
 
         const response = await request(app)
             .post(`/admin/sales/${transactionId}/cancel`)
@@ -295,7 +328,9 @@ describe('E2E - Refund Partner Sales (Cancelamentos)', () => {
         const userItem = await prismaClient.userItem.findUnique({
             where: { uuid: userItemId }
         });
-        expect(userItem?.balance).toBe(2000 + 9500);
+        expect(userItem?.balance).toBe(2000 + 10000);
+        const cashbackWallet = await prismaClient.userItem.findUnique({ where: { uuid: cashbackUserItemId } });
+        expect(cashbackWallet?.balance).toBe(3000 - 500);
     });
 
     it('should successfully refund a POS transaction with PENDING PartnerCredit without debiting business account', async () => {
