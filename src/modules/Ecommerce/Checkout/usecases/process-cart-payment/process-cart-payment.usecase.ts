@@ -79,7 +79,9 @@ export class ProcessCartPaymentUseCase {
     //   }
     // }
 
-    if (userItem.balance < totalAmount) {
+    // A entidade devolve o saldo em reais; o total do carrinho está em centavos.
+    const userBalanceInCents = Math.round(userItem.balance * 100);
+    if (userBalanceInCents < totalAmount) {
       throw new CustomError("Saldo insuficiente para realizar esta compra.", 403);
     }
 
@@ -116,7 +118,8 @@ export class ProcessCartPaymentUseCase {
     }
 
     // 5. Instancia a TransactionEntity com os valores totais
-    const transactionEntity = TransactionEntity.create({
+    // O total do carrinho está em centavos, por isso createFromCents (o create espera reais).
+    const transactionEntity = TransactionEntity.createFromCents({
       original_price: totalAmount,
       discount_percentage: 0,
       net_price: totalAmount,
@@ -127,9 +130,12 @@ export class ProcessCartPaymentUseCase {
     });
 
     // 6. Injeta as Taxas e o Cashback Configuradas na Loja
-    transactionEntity.setPartnerCashbackPercentage(partnerConfig.cashback_tax || 0);
+    // A entidade de transação trabalha com percentuais escalados (x10000, ex.: 2,5% = 25000);
+    // os getters sem "_raw" do PartnerConfig já vêm divididos, então voltamos à escala original.
+    const toScaled = (percentage?: number) => Math.round((percentage || 0) * 10000);
+    transactionEntity.setPartnerCashbackPercentage(toScaled(partnerConfig.cashback_tax));
 
-    const totalFeePercentage = (partnerConfig.admin_tax || 0) + (partnerConfig.marketing_tax || 0) + (partnerConfig.market_place_tax || 0);
+    const totalFeePercentage = partnerConfig.admin_tax_raw + partnerConfig.marketing_tax_raw + toScaled(partnerConfig.market_place_tax);
     transactionEntity.calculateFeePercentage(totalFeePercentage, 0);
 
     // 7. A MÁGICA SEGURA: Calcula as taxas excluindo o frete

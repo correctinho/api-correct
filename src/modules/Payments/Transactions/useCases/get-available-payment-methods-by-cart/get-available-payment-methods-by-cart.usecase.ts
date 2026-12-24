@@ -64,7 +64,8 @@ export class GetAvailablePaymentMethodsByCartUsecase {
           user_benefit_uuid: item.uuid.uuid,
           item_uuid: itemUuid,
           item_name: item.item_name,
-          balance: item.balance,
+          // A entidade devolve reais; o app e o checkout do carrinho trabalham em centavos.
+          balance: Math.round(item.balance * 100),
           status: itemStatus
         });
       }

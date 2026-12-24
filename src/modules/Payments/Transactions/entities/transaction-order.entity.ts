@@ -596,6 +596,28 @@ export class TransactionEntity {
     return new TransactionEntity(props);
   }
   // --- Static factory method (optional but good practice) ---
+  /**
+   * Igual ao `create`, mas os valores monetários (`original_price` e `net_price`) já chegam em
+   * CENTAVOS (ex.: total do carrinho). O `create` espera reais e multiplica por 100.
+   */
+  static createFromCents(command: TransactionCreateCommand): TransactionEntity {
+    const props: TransactionProps = {
+      ...command,
+      original_price: Math.round(command.original_price),
+      discount_percentage: command.discount_percentage * 10000,
+      net_price: Math.round(command.net_price),
+      status: TransactionStatus.pending,
+      fee_percentage: 0,
+      fee_amount: 0,
+      cashback: 0,
+      partner_credit_amount: 0,
+      platform_net_fee_amount: 0
+    };
+    const entity = new TransactionEntity(props);
+    entity.validate();
+    return entity;
+  }
+
   static create(command: TransactionCreateCommand): TransactionEntity {
     // 1. Prepara os 'props' escalonando APENAS os dados de entrada
     const props: TransactionProps = {
