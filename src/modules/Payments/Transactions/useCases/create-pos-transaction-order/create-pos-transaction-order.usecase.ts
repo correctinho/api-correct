@@ -38,7 +38,8 @@ export class CreatePOSTransactionOrderUsecase {
 
     const transactionEntity = TransactionEntity.create(data)
 
-    transactionEntity.setPartnerCashbackPercentage(partnerConfig.cashback_tax)
+    // O getter devolve o percentual já dividido por 10000; a entidade trabalha com o valor escalado.
+    transactionEntity.setPartnerCashbackPercentage(Math.round((partnerConfig.cashback_tax || 0) * 10000))
     // Calculate fee
     transactionEntity.calculateFeePercentage(partnerConfig.admin_tax_raw, partnerConfig.marketing_tax_raw)
     transactionEntity.calculateFee()

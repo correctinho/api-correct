@@ -149,8 +149,11 @@ describe('E2E - Compra pelo carrinho (checkout sem entrega)', () => {
         expect(tx.fee_amount).toBe(155);
         // cashback = 5% do parceiro (225) + 20% da taxa da plataforma (31)
         expect(tx.cashback).toBe(256);
-        expect(tx.partner_credit_amount).toBe(PRICE - 155);
+        // a loja paga o próprio cashback: recebe valor - taxa - cashback dela (225)
+        expect(tx.partner_credit_amount).toBe(PRICE - 155 - 225);
         expect(tx.platform_net_fee_amount).toBe(155 - 31);
+        // a conta fecha: loja + plataforma + cashback do cliente = valor pago
+        expect(tx.partner_credit_amount + tx.platform_net_fee_amount! + tx.cashback).toBe(PRICE);
 
         // Saldo do benefício: debitou exatamente R$ 45,00 (e não 100x isso)
         expect((await wallet(ids.benefitWallet))!.balance).toBe(100000 - PRICE);

@@ -36,7 +36,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
     const FREIGHT = 800;
     const TOTAL = PRICE + FREIGHT;
     const FEE_PLATFORM_NET = 124;
-    const PARTNER_CREDIT = 4345;
+    const PARTNER_CREDIT = 4120; // 4500 - taxa 155 - cashback da loja 225 (a loja paga o próprio cashback)
     const CASHBACK = 256;
 
     const wallet = (uuid: string) => prismaClient.userItem.findUnique({ where: { uuid } });
@@ -247,6 +247,8 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         expect(o.Custody!.status).toBe('RELEASED');
         expect((await prismaClient.transactions.findUnique({ where: { uuid: o.transaction_uuid } }))!.status).toBe('success');
 
+        // a conta fecha: tudo que sai do cliente (produtos + frete) é igual ao que os quatro recebem
+        expect(PARTNER_CREDIT + FEE_PLATFORM_NET + CASHBACK + FREIGHT).toBe(TOTAL);
         expect(await partnerBalance()).toBe(partnerBefore + PARTNER_CREDIT);
         expect(await muralhaBalance()).toBe(muralhaBefore + FREIGHT);
         expect(await platformBalance()).toBe(platformBefore + FEE_PLATFORM_NET);

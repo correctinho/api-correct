@@ -366,6 +366,9 @@ export class TransactionEntity {
         partnerCashbackAmountBI = rawPartnerCashbackBI / 1000000n;
       }
     }
+    // O cashback do parceiro é pago pela loja: sai do repasse dela. Nunca passa do que ela recebe (valor - taxa).
+    const maxPartnerCashbackBI = netPriceBI - calculatedFeeBI;
+    if (partnerCashbackAmountBI > maxPartnerCashbackBI) partnerCashbackAmountBI = maxPartnerCashbackBI > 0n ? maxPartnerCashbackBI : 0n;
     totalCashbackForUserBI += partnerCashbackAmountBI;
 
     // 3. Cashback da Plataforma (Fixo em 20% sobre a TAXA da plataforma)
@@ -382,7 +385,8 @@ export class TransactionEntity {
 
     // 4. Consolidação dos Valores
     this._cashback = Number(totalCashbackForUserBI);
-    this._partner_credit_amount = Number(netPriceBI - calculatedFeeBI);
+    // Parceiro recebe: valor - taxa da plataforma - cashback que a loja oferece ao cliente.
+    this._partner_credit_amount = Number(netPriceBI - calculatedFeeBI - partnerCashbackAmountBI);
 
     // O que a plataforma realmente ganha: Taxa Bruta - Cashback que ela deu
     this._platform_net_fee_amount = Number(calculatedFeeBI - platformCashbackAmountBI);
@@ -431,6 +435,9 @@ export class TransactionEntity {
         partnerCashbackAmountBI = rawPartnerCashbackBI / 1000000n;
       }
     }
+    // O cashback do parceiro é pago pela loja: sai do repasse dela. Nunca passa do que ela recebe (produtos - taxa).
+    const maxPartnerCashbackBI = productPriceBI - calculatedFeeBI;
+    if (partnerCashbackAmountBI > maxPartnerCashbackBI) partnerCashbackAmountBI = maxPartnerCashbackBI > 0n ? maxPartnerCashbackBI : 0n;
     totalCashbackForUserBI += partnerCashbackAmountBI;
 
     // 3. Cashback da Plataforma
@@ -447,9 +454,9 @@ export class TransactionEntity {
     // 4. Consolidação dos Valores
     this._cashback = Number(totalCashbackForUserBI);
 
-    // O Vendedor (Parceiro) recebe APENAS o valor dos produtos líquidos de taxas.
+    // O Vendedor (Parceiro) recebe os produtos, menos a taxa da plataforma e menos o cashback que ele oferece.
     // O Frete será enviado para a Muralha no Repositório.
-    this._partner_credit_amount = Number(productPriceBI - calculatedFeeBI);
+    this._partner_credit_amount = Number(productPriceBI - calculatedFeeBI - partnerCashbackAmountBI);
 
     // O que a plataforma realmente ganha: Taxa Bruta - Cashback que ela deu
     this._platform_net_fee_amount = Number(calculatedFeeBI - platformCashbackAmountBI);

@@ -53,7 +53,8 @@ O prazo não depende do cron: uma confirmação depois do vencimento é recusada
 | `DELIVERY_CANCEL_REASON_ID` | `motivo_id` enviado ao cancelar corrida na Machine | a definir com a Machine |
 
 ## Pontos em aberto (precisam de decisão ou de informação externa)
-1. **Cashback do parceiro e conservação do dinheiro.** Hoje o usuário recebe cashback = cashback do parceiro + 20% da taxa, mas o repasse ao parceiro é `produtos - taxa`, sem descontar o cashback do parceiro. Na compra de teste de R$ 45,00 saíram R$ 47,25 (parceiro R$ 43,45, plataforma R$ 1,24, usuário R$ 2,56). A A2 **preserva a regra atual**; precisa ser confirmada com o negócio.
+1. ~~Cashback do parceiro e conservação do dinheiro.~~ **Decidido (2026-12-24): a loja paga o próprio cashback.** O repasse da loja é `valor - taxa da plataforma - cashback da loja`, em todas as vendas (balcão e e-commerce). O cashback da loja tem teto: nunca passa do que ela recebe (`valor - taxa`). A plataforma continua pagando só os 20% da própria taxa. A conta fecha: `loja + plataforma + frete + cashback do cliente = total pago`. Na compra de exemplo (R$ 45,00 + frete R$ 8,00): loja R$ 41,20, plataforma R$ 1,24, Muralha R$ 8,00, cliente R$ 2,56.
+   Junto foi corrigido o balcão (POS), que enviava o percentual de cashback na escala errada (virava ~1 centavo). Vendas antigas já gravadas não foram alteradas.
 2. **`motivo_id` do cancelamento na Machine.** A documentação não lista os motivos; é preciso perguntar à Machine.
 3. **Pedidos pós-pagos.** O checkout passa `employer_cutoff_day` indefinido; o crédito do parceiro no pós-pago não está resolvido (já era assim antes da A2).
 4. **Homologação da Machine** ainda não existe; o fluxo é testado com a Machine simulada.

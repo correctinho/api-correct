@@ -35,10 +35,46 @@ describe("TransactionEntity Unit Tests", () => {
       expect(json.cashback).toBe(23);
       expect(transaction.cashback).toBe(0.23);
 
-      // partner_credit_amount: 1485 - 37 = 1448
-      expect(json.partner_credit_amount).toBe(1448);
+      // partner_credit_amount: a loja paga o próprio cashback: 1485 - 37 (taxa) - 15 (cashback da loja) = 1433
+      expect(json.partner_credit_amount).toBe(1433);
       // platform_net_fee_amount: 37 - 8 = 29
       expect(json.platform_net_fee_amount).toBe(29);
+      // a conta fecha: loja + plataforma + cashback do cliente = valor pago
+      expect(json.partner_credit_amount + json.platform_net_fee_amount + json.cashback).toBe(1485);
+    });
+
+    it("cashback da loja nunca passa do que ela recebe (valor - taxa): o repasse não fica negativo", () => {
+      const transaction = TransactionEntity.create({
+        original_price: 10.00, discount_percentage: 0, net_price: 10.00, transaction_type: TransactionType.POS_PAYMENT,
+      });
+      transaction.calculateFeePercentage(100000, 0); // taxa de 10% = 100 centavos
+      transaction.setPartnerCashbackPercentage(2000000); // loja configurou 200% (absurdo)
+      transaction.calculateFee();
+
+      const json = transaction.toJSON();
+      expect(json.fee_amount).toBe(100);
+      // teto: 1000 - 100 = 900 de cashback da loja (+ 20 da plataforma); a loja fica com 0
+      expect(json.partner_credit_amount).toBe(0);
+      expect(json.cashback).toBe(900 + 20);
+      expect(json.partner_credit_amount + json.platform_net_fee_amount + json.cashback).toBe(1000);
+    });
+
+    it("e-commerce: taxa e cashback só sobre os produtos, frete fora, e a conta fecha", () => {
+      // produtos R$ 45,00 + frete R$ 8,00
+      const transaction = TransactionEntity.createFromCents({
+        original_price: 5300, discount_percentage: 0, net_price: 5300, transaction_type: TransactionType.ECOMMERCE_PAYMENT,
+      } as any);
+      transaction.calculateFeePercentage(25000, 9500); // 3,45%
+      transaction.setPartnerCashbackPercentage(50000); // 5%
+      transaction.calculateEcommerceFee(800);
+
+      const json = transaction.toJSON();
+      expect(json.fee_amount).toBe(155);
+      expect(json.cashback).toBe(225 + 31);
+      expect(json.partner_credit_amount).toBe(4500 - 155 - 225);
+      expect(json.platform_net_fee_amount).toBe(155 - 31);
+      // produtos = loja + plataforma + cashback do cliente
+      expect(json.partner_credit_amount + json.platform_net_fee_amount + json.cashback).toBe(4500);
     });
   });
 
