@@ -12,6 +12,8 @@ Contexto de negócio (decisão do dono do produto): por enquanto a compra é pre
 - Tabela `deliveries` (status, `external_delivery_id`) e `ecommerce_orders`.
 
 ## Diferenças entre o código e a documentação
+
+**Resolvido na etapa A1 (commit `2467108`):** itens 1, 2, 4 e 5 abaixo, e o item 3 ajustado para o formato `partida` da documentação (falta confirmar na homologação). Os itens 6 a 10 continuam pendentes.
 1. **Formato do webhook desatualizado.** O código lê `payload.id` e `payload.status`. O formato atual envia `request_id`, `status_code`, `status_label`, `event_id`, `stop_id` e `links`. A Machine avisa que o formato antigo será desativado e que é preciso cadastrar o webhook de novo.
 2. **O id da entrega nunca é salvo.** O checkout chama `createDelivery`, recebe o `id_mch` e o descarta. `deliveries.external_delivery_id` fica vazio e o webhook não acha a entrega.
 3. **Corpo de `abrirSolicitacao`.** O código manda `coleta` com campos `*_coleta`. A documentação usa `partida` com `endereco`, `bairro`, `cidade`, `estado`, `lat`, `lng`. Confirmar em homologação qual está certo.
