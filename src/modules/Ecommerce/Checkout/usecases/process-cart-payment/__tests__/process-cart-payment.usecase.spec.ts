@@ -12,6 +12,7 @@ describe("ProcessCartPaymentUseCase", () => {
     let mockUserInfoRepository: any;
 
     beforeEach(() => {
+        process.env.DELIVERY_ENABLED = 'true';
         mockCartRepository = {
             findCartById: jest.fn()
         };

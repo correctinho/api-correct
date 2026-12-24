@@ -131,6 +131,14 @@ ecommerceRouter.get('/address/reverse', async (request, response) => {
   await getAddressFromCoordsController.handle(request, response)
 })
 
+// Pedidos com entrega: lista da loja (tela "Pedidos") e lista do cliente (acompanhamento no app)
+ecommerceRouter.get('/ecommerce/orders/business', companyIsAuth, requireRole(['sales']), async (request, response) => {
+  await orderActionsController.listForBusiness(request, response)
+})
+ecommerceRouter.get('/ecommerce/orders/mine', appUserIsAuth, async (request, response) => {
+  await orderActionsController.listForUser(request, response)
+})
+
 // A loja confirma ou recusa um pedido com entrega (prazo de 10 minutos)
 ecommerceRouter.post('/ecommerce/orders/:uuid/confirm', companyIsAuth, requireRole(['sales']), async (request, response) => {
   await orderActionsController.confirm(request, response)

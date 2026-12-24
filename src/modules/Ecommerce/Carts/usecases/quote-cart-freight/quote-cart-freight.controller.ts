@@ -36,7 +36,7 @@ export class QuoteCartFreightController {
             });
             return res.json(result);
         } catch (error: any) {
-            const statusCode = error.message.includes("não encontrado") ? 404 : 400;
+            const statusCode = error.statusCode || (error.message.includes("não encontrado") ? 404 : 400);
             return res.status(statusCode).json({ error: error.message });
         }
     }

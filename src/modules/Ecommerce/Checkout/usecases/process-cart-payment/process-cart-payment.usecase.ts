@@ -20,6 +20,7 @@ export class ProcessCartPaymentUseCase {
     private deliveryProvider: IDeliveryProvider,
     private companyAddressRepository: ICompanyAddressRepository, // INJEÇÃO RESTAURADA: Mantendo os domínios separados!
     private userInfoRepository: IAppUserInfoRepository,
+    private orderNotifier?: { notifyNewOrder(orderUuid: string): Promise<void> },
   ) { }
 
   async execute(data: InputProcessCartPaymentDTO): Promise<OutputProcessCartPaymentDTO> {
@@ -67,6 +68,11 @@ export class ProcessCartPaymentUseCase {
 
     const freightAmount = cart.freight_amount || 0;
     const totalAmount = productsTotal + freightAmount;
+
+    // Chave geral das entregas: desligada, nenhuma compra com frete é aceita (nada é debitado).
+    if (freightAmount > 0 && process.env.DELIVERY_ENABLED !== 'true') {
+      throw new CustomError("Entrega indisponível no momento.", 503);
+    }
 
     // if (freightAmount > 0) {
     //   if (!cart.freight_quoted_at) {
@@ -153,6 +159,11 @@ export class ProcessCartPaymentUseCase {
       employer_cutoff_day: undefined,
       isPrePaid
     });
+
+    // 8.1 Avisa a loja que há um pedido esperando confirmação (não bloqueia nem derruba o checkout)
+    if (result.order_status === 'AWAITING_STORE_CONFIRMATION' && this.orderNotifier) {
+      await this.orderNotifier.notifyNewOrder(result.ecommerce_order_uuid);
+    }
 
     // 9. A corrida na Machine NÃO é aberta aqui: só depois que a loja confirma o pedido
     // (Orders/usecases/confirm-order). Até lá o dinheiro fica em custódia.

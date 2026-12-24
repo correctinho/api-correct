@@ -164,7 +164,11 @@ describe('E2E - Compra pelo carrinho (checkout sem entrega)', () => {
         expect(businessAfter - businessBefore).toBe(tx.partner_credit_amount);
 
         expect((await prismaClient.products.findUnique({ where: { uuid: ids.product } }))!.stock).toBe(9);
-        expect((await prismaClient.cart.findUnique({ where: { uuid: cartId } }))!.status).toBe('ORDERED');
+        // o carrinho é liberado para a próxima compra: itens comprados saem dele e ficam só no pedido
+        expect((await prismaClient.cart.findUnique({ where: { uuid: cartId } }))!.status).toBe('ACTIVE');
+        expect(await prismaClient.cartItem.count({ where: { cart_uuid: cartId, deleted_at: null } })).toBe(0);
+        expect(order!.uuid).not.toBe(cartId);
+        expect(await prismaClient.ecommerceOrderItem.count({ where: { ecommerce_order_uuid: order!.uuid } })).toBe(1);
     });
 
     it('com a entrega desligada (sem frete) o carrinho não aciona o provedor de entrega e a entrega fica pendente', async () => {
@@ -185,5 +189,46 @@ describe('E2E - Compra pelo carrinho (checkout sem entrega)', () => {
         expect((await wallet(ids.benefitWallet))!.balance).toBe(100000 - PRICE);
         await prismaClient.userAuth.deleteMany({ where: { uuid: strangerAuth } });
         await prismaClient.userInfo.deleteMany({ where: { uuid: strangerInfo } });
+    });
+
+    it('segunda compra na mesma loja (pelo caminho do app): vira um pedido novo, cobra só os itens novos e não repete os da primeira', async () => {
+        // começa do zero para o teste não depender dos anteriores
+        await prismaClient.cartItem.deleteMany({ where: { cart: { user_info_uuid: ids.userInfo } } });
+        await prismaClient.cart.deleteMany({ where: { user_info_uuid: ids.userInfo } });
+        const add = () => request(app).post('/ecommerce/cart/item').set('Authorization', `Bearer ${token}`).send({ productId: ids.product, businessId, quantity: 1 });
+        const balance = async () => (await wallet(ids.benefitWallet))!.balance;
+
+        const first = await add();
+        expect(first.status).toBe(200);
+        const pay1 = await pagar(first.body.cartId, ids.benefitWallet);
+        expect(status(pay1)).toEqual({ status: 201, body: undefined });
+        const afterFirst = await balance();
+
+        // volta à mesma loja e compra de novo
+        const second = await add();
+        expect(second.status).toBe(200);
+        expect(second.body.items).toHaveLength(1); // só o item novo, não o da compra anterior
+        expect(second.body.total).toBe(PRICE / 100);
+
+        const pay2 = await pagar(second.body.cartId, ids.benefitWallet);
+        expect(status(pay2)).toEqual({ status: 201, body: undefined });
+        expect(pay2.body.ecommerce_order_uuid).not.toBe(pay1.body.ecommerce_order_uuid);
+        expect(await balance()).toBe(afterFirst - PRICE);
+    });
+
+    it('toque duplo em pagar (duas chamadas ao mesmo tempo no mesmo carrinho): cobra uma vez só e cria um pedido só', async () => {
+        const cartId = await novoCarrinho();
+        const before = (await wallet(ids.benefitWallet))!.balance;
+        const stockBefore = (await prismaClient.products.findUnique({ where: { uuid: ids.product } }))!.stock;
+        const ordersBefore = await prismaClient.ecommerceOrder.count({ where: { user_info_uuid: ids.userInfo } });
+
+        const results = await Promise.all([pagar(cartId, ids.benefitWallet), pagar(cartId, ids.benefitWallet), pagar(cartId, ids.benefitWallet)]);
+        const codes = results.map(r => r.status).sort();
+
+        expect(codes.filter(c => c === 201)).toHaveLength(1);
+        expect(codes.filter(c => c >= 400)).toHaveLength(2);
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(before - PRICE);
+        expect((await prismaClient.products.findUnique({ where: { uuid: ids.product } }))!.stock).toBe(stockBefore - 1);
+        expect(await prismaClient.ecommerceOrder.count({ where: { user_info_uuid: ids.userInfo } })).toBe(ordersBefore + 1);
     });
 });

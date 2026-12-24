@@ -5,6 +5,7 @@ import { app } from '../../../app';
 import { AppUserJWToken } from '../../../infra/shared/crypto/token/AppUser/jwt.token';
 import { CompanyAdminJWToken } from '../../../infra/shared/crypto/token/CompanyAdmin/jwt.token';
 import { FakeDeliveryProvider } from '../../../infra/providers/deliveries/FakeDeliveryProvider';
+import { FakeMailProvider } from '../../../infra/providers/MailProvider/implementations/FakeMailProvider';
 import { createTestBusinessInfo } from '../helpers/test-factories';
 import { newDateF } from '../../../utils/date';
 import { orderRepository } from '../../../modules/Ecommerce/Orders/usecases';
@@ -81,6 +82,9 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
 
     beforeAll(async () => {
         process.env.DELIVERY_PROVIDER = 'fake';
+        process.env.DELIVERY_ENABLED = 'true';
+        process.env.MAIL_PROVIDER = 'fake';
+        process.env.DELIVERY_ALERT_EMAIL = 'equipe-alerta@teste.com';
         process.env.TAXIMACHINE_WEBHOOK_SECRET = 'segredo-teste-fluxo-entrega';
         process.env.CRON_SECRET = 'cron-segredo-teste';
         process.env.DELIVERY_CONFIRMATION_MINUTES = '10';
@@ -151,7 +155,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         strangerStoreToken = new CompanyAdminJWToken().create({ uuid: { uuid: ids.strangerUser }, business_info_uuid: { uuid: strangerBusinessId } } as any);
     });
 
-    beforeEach(() => FakeDeliveryProvider.reset());
+    beforeEach(() => { FakeDeliveryProvider.reset(); FakeMailProvider.reset(); });
 
     afterAll(async () => {
         const orders = await prismaClient.ecommerceOrder.findMany({ where: { user_info_uuid: ids.userInfo }, select: { uuid: true, transaction_uuid: true } });
@@ -410,5 +414,102 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         process.env.MURALHA_ACCOUNT_UUID = saved;
         expect(status(res)).toMatchObject({ status: 503 });
         expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore);
+    });
+
+    it('chave geral desligada (DELIVERY_ENABLED): sem cotação de frete e sem compra com entrega, nada é debitado', async () => {
+        const userBefore = (await wallet(ids.benefitWallet))!.balance;
+        process.env.DELIVERY_ENABLED = 'false';
+        try {
+            const pay = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${userToken}`)
+                .send({ cart_uuid: await novoCarrinho(), payment_method_uuid: ids.benefitWallet });
+            expect(status(pay)).toMatchObject({ status: 503 });
+            const quote = await request(app).post(`/ecommerce/cart/${await novoCarrinho()}/quote-freight`).set('Authorization', `Bearer ${userToken}`).send({});
+            expect(quote.status).toBe(503);
+        } finally {
+            process.env.DELIVERY_ENABLED = 'true';
+        }
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore);
+    });
+
+    const storeEmail = async () => (await prismaClient.businessInfo.findUnique({ where: { uuid: businessId } }))!.email;
+
+    it('a loja recebe e-mail do pedido novo, com itens, total e prazo, sem endereço nem telefone do cliente', async () => {
+        const orderId = await comprar();
+        const mails = FakeMailProvider.to(await storeEmail());
+        expect(mails).toHaveLength(1);
+        expect(mails[0].subject).toMatch(/Novo pedido com entrega/);
+        expect(mails[0].body).toMatch(/Total:/);
+        expect(mails[0].body).toMatch(/Confirme até/);
+        expect(mails[0].body).not.toMatch(/Rua|latitude|line1/);
+        expect(orderId).toBeTruthy();
+    });
+
+    it('e-mail com falha no envio não derruba a compra', async () => {
+        const spy = jest.spyOn(FakeMailProvider.prototype, 'sendMail').mockRejectedValueOnce(new Error('SMTP fora do ar'));
+        const userBefore = (await wallet(ids.benefitWallet))!.balance;
+        const orderId = await comprar();
+        spy.mockRestore();
+        expect((await order(orderId))!.status).toBe('AWAITING_STORE_CONFIRMATION');
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore - TOTAL);
+    });
+
+    it('lista da loja: mostra o pedido com contador; antes de confirmar não mostra endereço completo nem telefone; depois mostra', async () => {
+        const orderId = await comprar();
+        const list = () => request(app).get('/ecommerce/orders/business?status=AWAITING_STORE_CONFIRMATION,PREPARING').set('Authorization', `Bearer ${storeToken}`);
+
+        const before = await list();
+        expect(status(before)).toEqual({ status: 200, body: undefined });
+        const mine = before.body.data.find((o: any) => o.uuid === orderId);
+        expect(mine).toMatchObject({ status: 'AWAITING_STORE_CONFIRMATION', total_cents: TOTAL, freight_cents: FREIGHT });
+        expect(mine.seconds_remaining).toBeGreaterThan(0);
+        expect(mine.customer_phone).toBeNull();
+        expect(mine.destination.address).toBeNull();
+
+        await confirmar(orderId);
+        const after = (await list()).body.data.find((o: any) => o.uuid === orderId);
+        expect(after.status).toBe('PREPARING');
+        expect(after.seconds_remaining).toBeNull();
+        expect(after.destination.address).toBeTruthy();
+    });
+
+    it('lista da loja só traz pedidos da própria loja; filtro inválido é 400; sem login é 401', async () => {
+        const orderId = await comprar();
+        const other = await request(app).get('/ecommerce/orders/business').set('Authorization', `Bearer ${strangerStoreToken}`);
+        expect(other.status).toBe(200);
+        expect(other.body.data.find((o: any) => o.uuid === orderId)).toBeUndefined();
+        expect((await request(app).get('/ecommerce/orders/business?status=QUALQUER').set('Authorization', `Bearer ${storeToken}`)).status).toBe(400);
+        expect((await request(app).get('/ecommerce/orders/business')).status).toBe(401);
+    });
+
+    it('lista do cliente: mostra só os pedidos dele, com status e contador', async () => {
+        const orderId = await comprar();
+        const res = await request(app).get('/ecommerce/orders/mine').set('Authorization', `Bearer ${userToken}`);
+        expect(status(res)).toEqual({ status: 200, body: undefined });
+        expect(res.body.data.find((o: any) => o.uuid === orderId)).toMatchObject({ status: 'AWAITING_STORE_CONFIRMATION', total_cents: TOTAL });
+        expect(res.body.meta.total_records).toBeGreaterThanOrEqual(1);
+        expect((await request(app).get('/ecommerce/orders/mine').set('Authorization', `Bearer ${storeToken}`)).status).toBe(401);
+    });
+
+    it('cron: lembra a loja por e-mail uma única vez perto do fim do prazo', async () => {
+        const orderId = await comprar();
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { confirmation_deadline: new Date(Date.now() + 2 * 60 * 1000) } });
+        FakeMailProvider.reset();
+        const lembretes = async () => FakeMailProvider.to(await storeEmail()).filter(m => /Lembrete/.test(m.subject));
+
+        expect((await cron()).body.result.remindersSent).toBeGreaterThanOrEqual(1);
+        expect(await lembretes()).toHaveLength(1);
+        await cron();
+        expect(await lembretes()).toHaveLength(1);
+    });
+
+    it('cron: pedido confirmado que ficou sem id de corrida gera um alerta interno, uma única vez', async () => {
+        const { orderId } = await comprarEConfirmar();
+        await prismaClient.delivery.update({ where: { ecommerce_order_uuid: orderId }, data: { external_delivery_id: null } });
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { confirmed_at: new Date(Date.now() - 10 * 60 * 1000) } });
+        FakeMailProvider.reset();
+
+        expect((await cron()).body.result.stuckWithoutDeliveryId).toBeGreaterThanOrEqual(1);
+        await cron();
+        expect(FakeMailProvider.to('equipe-alerta@teste.com').filter(m => m.subject.includes(orderId))).toHaveLength(1);
     });
 });

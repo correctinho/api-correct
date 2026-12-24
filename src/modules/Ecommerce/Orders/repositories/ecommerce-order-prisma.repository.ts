@@ -7,8 +7,11 @@ export class EcommerceOrderPrismaRepository implements IEcommerceOrderRepository
     async findOrder(uuid: string): Promise<OrderForActions | null> {
         return prismaClient.ecommerceOrder.findUnique({
             where: { uuid },
-            select: { uuid: true, business_info_uuid: true, user_info_uuid: true, status: true, confirmation_deadline: true },
-        });
+            select: {
+                uuid: true, business_info_uuid: true, user_info_uuid: true, status: true, confirmation_deadline: true,
+                DestinationAddress: { select: { line1: true, line2: true, neighborhood: true, city: true, state: true, latitude: true, longitude: true } },
+            },
+        }).then((o) => (o ? { ...o, destination: o.DestinationAddress, DestinationAddress: undefined } : null));
     }
 
     async claimConfirmation(uuid: string, now: Date): Promise<boolean> {
@@ -37,6 +40,94 @@ export class EcommerceOrderPrismaRepository implements IEcommerceOrderRepository
             if (err instanceof OrderStatusChangedError) return 'NOT_ALLOWED';
             throw err;
         }
+    }
+
+    private async list(where: any, filter: { page: number; limit: number }) {
+        const [rows, total] = await Promise.all([
+            prismaClient.ecommerceOrder.findMany({
+                where, orderBy: { created_at: 'desc' }, skip: (filter.page - 1) * filter.limit, take: filter.limit,
+                select: {
+                    uuid: true, status: true, created_at: true, confirmation_deadline: true, cancel_reason: true,
+                    total_items_amount: true, freight_amount: true,
+                    User: { select: { full_name: true, phone: true } },
+                    Business: { select: { fantasy_name: true, corporate_reason: true } },
+                    Items: { select: { quantity: true, unit_price: true, Product: { select: { name: true } } } },
+                    Delivery: { select: { status: true } },
+                    DestinationAddress: { select: { line1: true, line2: true, neighborhood: true, city: true, state: true } },
+                },
+            }),
+            prismaClient.ecommerceOrder.count({ where }),
+        ]);
+        return {
+            total,
+            data: rows.map((o) => ({
+                uuid: o.uuid, status: o.status, created_at: o.created_at, confirmation_deadline: o.confirmation_deadline, cancel_reason: o.cancel_reason,
+                store_name: o.Business.fantasy_name || o.Business.corporate_reason,
+                customer_name: o.User.full_name, customer_phone: o.User.phone,
+                items: o.Items.map((i) => ({ name: i.Product.name, quantity: i.quantity, unit_price: i.unit_price })),
+                items_total_cents: o.total_items_amount, freight_cents: o.freight_amount,
+                delivery_status: o.Delivery?.status ?? null, destination: o.DestinationAddress,
+            })),
+        };
+    }
+
+    listByBusiness(businessInfoUuid: string, filter: any) {
+        return this.list({ business_info_uuid: businessInfoUuid, ...(filter.statuses?.length ? { status: { in: filter.statuses } } : {}) }, filter);
+    }
+
+    listByUser(userInfoUuid: string, filter: any) {
+        return this.list({ user_info_uuid: userInfoUuid, ...(filter.statuses?.length ? { status: { in: filter.statuses } } : {}) }, filter);
+    }
+
+    async findNotificationData(uuid: string) {
+        const o = await prismaClient.ecommerceOrder.findUnique({
+            where: { uuid },
+            select: {
+                uuid: true, total_items_amount: true, freight_amount: true, confirmation_deadline: true,
+                User: { select: { full_name: true } },
+                Business: { select: { uuid: true, fantasy_name: true, corporate_reason: true, email: true, phone_1: true } },
+                Items: { select: { quantity: true, unit_price: true, Product: { select: { name: true } } } },
+            },
+        });
+        if (!o) return null;
+        return {
+            order_uuid: o.uuid,
+            business: { uuid: o.Business.uuid, name: o.Business.fantasy_name || o.Business.corporate_reason, email: o.Business.email, phone: o.Business.phone_1 },
+            customer_name: o.User.full_name,
+            items: o.Items.map((i) => ({ name: i.Product.name, quantity: i.quantity, unit_price: i.unit_price })),
+            items_total_cents: o.total_items_amount,
+            freight_cents: o.freight_amount,
+            confirmation_deadline: o.confirmation_deadline,
+        };
+    }
+
+    async claimConfirmationReminders(now: Date, withinMinutes: number): Promise<string[]> {
+        const candidates = await prismaClient.ecommerceOrder.findMany({
+            where: {
+                status: 'AWAITING_STORE_CONFIRMATION', confirmation_reminder_sent_at: null,
+                confirmation_deadline: { gt: now, lte: new Date(now.getTime() + withinMinutes * 60 * 1000) },
+            },
+            select: { uuid: true }, take: 200,
+        });
+        const claimed: string[] = [];
+        for (const c of candidates) {
+            const r = await prismaClient.ecommerceOrder.updateMany({ where: { uuid: c.uuid, confirmation_reminder_sent_at: null }, data: { confirmation_reminder_sent_at: now } });
+            if (r.count === 1) claimed.push(c.uuid);
+        }
+        return claimed;
+    }
+
+    async claimStuckWithoutDeliveryId(confirmedBefore: Date) {
+        const candidates = await prismaClient.ecommerceOrder.findMany({
+            where: { status: 'PREPARING', stuck_alert_sent_at: null, confirmed_at: { lt: confirmedBefore }, Delivery: { external_delivery_id: null } },
+            select: { uuid: true, confirmed_at: true }, take: 200,
+        });
+        const claimed: { uuid: string; confirmed_at: Date | null }[] = [];
+        for (const c of candidates) {
+            const r = await prismaClient.ecommerceOrder.updateMany({ where: { uuid: c.uuid, stuck_alert_sent_at: null }, data: { stuck_alert_sent_at: new Date() } });
+            if (r.count === 1) claimed.push(c);
+        }
+        return claimed;
     }
 
     async findExpiredAwaitingConfirmation(now: Date): Promise<string[]> {

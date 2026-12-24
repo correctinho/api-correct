@@ -106,9 +106,24 @@ Cadastro por script, sem tela: `npm run seed:delivery-partner -- --document <CNP
 - **Tempo esgotado ao abrir a corrida** na Machine que na verdade a criou: o pedido volta a aguardar e a loja poderia confirmar de novo, gerando corrida duplicada. Mesmo ponto de idempotência com a Machine.
 - Sem aviso ao usuário e à loja (push/e-mail) em confirmação, recusa ou estorno: fica para a fase de telas.
 
+## Fechamento da API (item 1 da sequência)
+- **Carrinho reaproveitado (bug encontrado em teste):** há um carrinho por cliente e loja, e o pedido usava o uuid do carrinho. A segunda compra na mesma loja colidia com o pedido da primeira e somava os itens antigos. Agora o pedido tem uuid próprio, o checkout esvazia o carrinho e zera frete/endereço (carrinho volta a `ACTIVE`), e re-adicionar um produto já comprado reativa a linha antiga. O endereço de entrega passou para o pedido (`ecommerce_orders.destination_address_uuid`).
+- **Toque duplo em "pagar":** os itens do carrinho são fechados no início da transação; só a primeira chamada os encontra, as outras falham com 409 sem cobrar. Teste com 3 chamadas simultâneas e verificação de mutação (sem a trava, o teste falha).
+- **Chave geral `DELIVERY_ENABLED`** (só `true` liga): desligada, a cotação de frete e qualquer compra com frete recebem 503 e nada é debitado. Compras sem entrega não são afetadas.
+- **Avisos por e-mail** (provider Titan já existente, remetente `nao-responda@correct.com.br`; `MAIL_PROVIDER=fake` nos testes; o n8n não é mais usado aqui):
+  - Pedido novo, para o e-mail da loja: itens, valores, prazo e link do portal (`PARTNER_FRONTEND_URL`/pedidos). Não leva endereço nem telefone do cliente.
+  - Lembrete quando faltam `DELIVERY_REMINDER_MINUTES` (padrão 5) para o prazo; marcado no pedido, vai uma única vez; enviado pelo cron.
+  - Alerta interno de pedido confirmado há mais de 5 min sem id de corrida, para `DELIVERY_ALERT_EMAIL` (ou a conta de TI); uma única vez.
+  - Falha de envio nunca derruba o pagamento (só vai para o log). Limite conhecido: sem fila de reenvio; se o SMTP cair no instante da compra, a loja não é avisada (o lembrete do cron é a segunda chance).
+- **Listagens:** `GET /ecommerce/orders/business?status=&page=&limit=` (loja, papel `sales`; traz contador `seconds_remaining`; antes de confirmar oculta endereço completo e telefone do cliente) e `GET /ecommerce/orders/mine` (cliente). Máximo 50 por página.
+- Migrations locais: `order_notification_markers` (2 colunas de controle de aviso) e `order_destination_address`. **Aplicar em produção junto com o usuário.**
+- Corrigido: o controlador da cotação de frete transformava todo erro em 400; agora respeita o código do erro.
+- Testes: 49 e2e de e-commerce passam (inclui os novos de entrega, e-mails e compra repetida/toque duplo); unitário do checkout passa.
+
 ## Diário de desenvolvimento
 - 2026-12-24: desenho escrito.
 - 2026-12-24: migration da custódia aplicada no banco **local**; retenção no checkout, liberação/estorno, confirmação/recusa pela loja, cron de expiração e webhook integrado.
 - 2026-12-24: 14 testes e2e do fluxo passam; teste unitário do checkout atualizado; `tsc` sem erros. As 4 suítes unitárias que falham (11 testes) já falhavam antes (base do projeto).
 - 2026-12-24: code-review executado (4 pontos importantes e 3 menores); corrigidos; 15 testes e2e do fluxo.
 - Pendente: commit (primeiro o submódulo `prisma/`), aplicar a migration em produção junto com o usuário.
+- 2026-12-24: fechamento da API (carrinho reaproveitado, trava de toque duplo, `DELIVERY_ENABLED`, avisos, listagens, alerta de pedido sem id).

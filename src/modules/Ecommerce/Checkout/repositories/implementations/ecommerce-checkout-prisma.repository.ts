@@ -1,5 +1,6 @@
 import { IEcommerceCheckoutRepository, ProcessCheckoutData } from "../ecommerce-checkout.repository";
 import { prismaClient } from "../../../../../infra/databases/prisma.config";
+import { v4 as uuidV4 } from "uuid";
 import { CustomError } from "../../../../../errors/custom.error";
 import { calculatePostPaidCycleSettlementDateAsDate, newDateF } from "../../../../../utils/date";
 
@@ -16,8 +17,8 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
     const netAmountToCreateAsCredit = dataToSave.partner_credit_amount;
     const cashbackAmountToCreditUser = dataToSave.cashback;
 
-    // Usaremos o próprio UUID do carrinho como o UUID da Order (1:1 cart -> order)
-    const ecommerceOrderUuid = data.cartEntity.uuid.uuid;
+    // O pedido tem uuid próprio: o carrinho é reaproveitado nas próximas compras na mesma loja (um por cliente e loja).
+    const ecommerceOrderUuid = uuidV4();
 
     // Pedido com entrega: o dinheiro fica em custódia até a entrega ser finalizada (ver Orders/services/order-settlement.ts).
     const holdFunds = data.freight_amount > 0;
@@ -34,6 +35,16 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
     const confirmationDeadline = holdFunds ? new Date(Date.now() + confirmationMinutes * 60 * 1000) : null;
 
     const result = await prismaClient.$transaction(async (tx) => {
+      // 0. Fecha os itens do carrinho primeiro. Duas chamadas simultâneas (toque duplo em "pagar") disputam estas
+      //    linhas: só a primeira encontra os itens; a outra vê zero, falha e é desfeita, sem cobrar duas vezes.
+      const closedItems = await tx.cartItem.updateMany({
+        where: { cart_uuid: data.cartEntity.uuid.uuid, deleted_at: null },
+        data: { deleted_at: new Date() }
+      });
+      if (closedItems.count !== data.cartEntity.items.length) {
+        throw new CustomError("Este carrinho já foi pago ou foi alterado. Confira seus pedidos.", 409);
+      }
+
       // 1. Validações de saldo atômicas
       const debitedUserItem = await tx.userItem.findUnique({
         where: { uuid: debitedUserItemId },
@@ -199,6 +210,7 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
           total_items_amount: dataToSave.original_price - data.freight_amount,
           freight_amount: data.freight_amount,
           confirmation_deadline: confirmationDeadline,
+          destination_address_uuid: holdFunds ? (data.cartEntity.destination_address?.uuid.uuid ?? null) : null,
         }
       });
 
@@ -235,10 +247,16 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
         }
       });
 
-      // 8. Atualiza o status do Cart em vez de apagar
+      // 8. Libera o carrinho para a próxima compra: itens comprados saem (ficam só no pedido) e o frete/endereço zeram.
       await tx.cart.update({
         where: { uuid: data.cartEntity.uuid.uuid },
-        data: { status: 'ORDERED' }
+        data: {
+          status: 'ACTIVE',
+          freight_amount: null,
+          freight_estimated_minutes: null,
+          freight_quoted_at: null,
+          destination_address_uuid: null,
+        }
       });
 
       return {

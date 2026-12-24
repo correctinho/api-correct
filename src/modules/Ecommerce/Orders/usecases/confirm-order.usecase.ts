@@ -3,7 +3,6 @@ import { CustomError } from '../../../../errors/custom.error';
 import { IAppUserInfoRepository } from '../../../AppUser/AppUserManagement/repositories/app-user-info.repository';
 import { ICompanyAddressRepository } from '../../../Company/CompanyAddress/repositories/company-address.repository';
 import { IPartnerConfigRepository } from '../../../Company/PartnerConfig/repositories/partner-config.repository';
-import { ICartRepository } from '../../Carts/repositories/cart.repository';
 import { IDeliveryProvider } from '../../Deliveries/IDeliveryProvider';
 import { IEcommerceOrderRepository } from '../repositories/ecommerce-order.repository';
 
@@ -11,7 +10,6 @@ import { IEcommerceOrderRepository } from '../repositories/ecommerce-order.repos
 export class ConfirmOrderUseCase {
     constructor(
         private orderRepository: IEcommerceOrderRepository,
-        private cartRepository: ICartRepository,
         private partnerConfigRepository: IPartnerConfigRepository,
         private companyAddressRepository: ICompanyAddressRepository,
         private userInfoRepository: IAppUserInfoRepository,
@@ -42,9 +40,8 @@ export class ConfirmOrderUseCase {
         try {
             const partnerConfig = await this.partnerConfigRepository.findByPartnerId(order.business_info_uuid);
             const origin = partnerConfig?.dispatch_address_uuid ? await this.companyAddressRepository.findById(partnerConfig.dispatch_address_uuid) : null;
-            const cart = await this.cartRepository.findCartById(new Uuid(order.uuid));
             const user = await this.userInfoRepository.find(new Uuid(order.user_info_uuid));
-            const dest = cart?.destination_address;
+            const dest = order.destination;
             if (!origin || !dest || !user) throw new Error('Dados de origem, destino ou cliente incompletos.');
 
             const created = await this.deliveryProvider.createDelivery({

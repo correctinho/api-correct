@@ -1,27 +1,36 @@
 import { ICronJob } from '../../../infra/cron/ICronJob';
 import { IDeliveryProvider } from '../../Ecommerce/Deliveries/IDeliveryProvider';
 import { IEcommerceOrderRepository } from '../../Ecommerce/Orders/repositories/ecommerce-order.repository';
+import { OrderNotifier } from '../../Ecommerce/Orders/services/order-notifier';
 
 export interface ExpireEcommerceOrdersResult {
     expiredStoreTimeout: number;
     refundedNoDriver: number;
     failures: number;
+    remindersSent: number;
+    stuckWithoutDeliveryId: number;
 }
 
 /**
  * Roda a cada minuto (cron-job.org chama POST /cron/ecommerce/expire-orders).
  * 1. Pedido que a loja não confirmou no prazo: estorno total (STORE_TIMEOUT).
  * 2. Pedido confirmado cuja corrida ninguém aceitou no prazo: cancela a corrida na Machine e estorna (NO_DRIVER_ACCEPTED).
- * Seguro para rodar em paralelo e repetido: o estorno é idempotente.
+ * 3. Lembrete à loja quando faltam poucos minutos do prazo (uma vez por pedido).
+ * 4. Alerta interno de pedido confirmado que continua sem id de corrida (uma vez por pedido).
+ * Seguro para rodar em paralelo e repetido: o estorno é idempotente e os avisos são marcados no pedido.
  */
 export class ExpireEcommerceOrdersJob implements ICronJob {
     name = 'ExpireEcommerceOrdersJob';
     schedule = '* * * * *';
 
-    constructor(private orderRepository: IEcommerceOrderRepository, private deliveryProvider: IDeliveryProvider) {}
+    constructor(
+        private orderRepository: IEcommerceOrderRepository,
+        private deliveryProvider: IDeliveryProvider,
+        private orderNotifier: OrderNotifier,
+    ) {}
 
     async execute(): Promise<ExpireEcommerceOrdersResult> {
-        const result: ExpireEcommerceOrdersResult = { expiredStoreTimeout: 0, refundedNoDriver: 0, failures: 0 };
+        const result: ExpireEcommerceOrdersResult = { expiredStoreTimeout: 0, refundedNoDriver: 0, failures: 0, remindersSent: 0, stuckWithoutDeliveryId: 0 };
         const now = new Date();
 
         for (const uuid of await this.orderRepository.findExpiredAwaitingConfirmation(now)) {
@@ -46,7 +55,22 @@ export class ExpireEcommerceOrdersJob implements ICronJob {
             }
         }
 
-        console.log(`[${this.name}] prazo da loja: ${result.expiredStoreTimeout}; sem entregador: ${result.refundedNoDriver}; falhas: ${result.failures}`);
+        // Lembrete: faltam poucos minutos e a loja ainda não respondeu
+        const remindMinutes = Number(process.env.DELIVERY_REMINDER_MINUTES) || 5;
+        for (const uuid of await this.orderRepository.claimConfirmationReminders(now, remindMinutes)) {
+            await this.orderNotifier.notifyReminder(uuid, remindMinutes);
+            result.remindersSent++;
+        }
+
+        // Alerta interno: corrida aberta e id não gravado (o cron não consegue acompanhar esse pedido)
+        const stuckCutoff = new Date(now.getTime() - 5 * 60 * 1000);
+        for (const stuck of await this.orderRepository.claimStuckWithoutDeliveryId(stuckCutoff)) {
+            console.error(`[${this.name}] ALERTA: pedido ${stuck.uuid} confirmado há mais de 5 min sem id de corrida.`);
+            await this.orderNotifier.notifyStuckWithoutDeliveryId(stuck.uuid, stuck.confirmed_at);
+            result.stuckWithoutDeliveryId++;
+        }
+
+        console.log(`[${this.name}] prazo da loja: ${result.expiredStoreTimeout}; sem entregador: ${result.refundedNoDriver}; lembretes: ${result.remindersSent}; presos sem id: ${result.stuckWithoutDeliveryId}; falhas: ${result.failures}`);
         return result;
     }
 }
