@@ -121,9 +121,10 @@ describe("ProcessCartPaymentUseCase", () => {
         const orderUuid = new Uuid().uuid;
         mockEcommerceCheckoutRepository.processCheckout.mockResolvedValue({
             ecommerce_order_uuid: orderUuid,
-            delivery_status: "CREATED"
+            delivery_status: "CREATED",
+            order_status: "AWAITING_STORE_CONFIRMATION",
+            confirmation_deadline: "2026-12-24T12:10:00.000Z"
         });
-        mockDeliveryProvider.createDelivery.mockResolvedValue({ externalDeliveryId: "98765" });
 
         // Act
         const result = await processCartPaymentUseCase.execute(mockInput);
@@ -141,9 +142,10 @@ describe("ProcessCartPaymentUseCase", () => {
         expect(mockCompanyAddressRepository.findById).toHaveBeenCalled();
         expect(mockUserInfoRepository.find).toHaveBeenCalled();
         expect(mockEcommerceCheckoutRepository.processCheckout).toHaveBeenCalled();
-        expect(mockDeliveryProvider.createDelivery).toHaveBeenCalled();
-        // O id da corrida na Machine é guardado no pedido, para o webhook achar a entrega
-        expect(mockEcommerceCheckoutRepository.setDeliveryExternalId).toHaveBeenCalledWith(orderUuid, "98765");
+        // Com frete, o pedido espera a loja confirmar: a corrida NÃO é aberta no checkout
+        expect(mockDeliveryProvider.createDelivery).not.toHaveBeenCalled();
+        expect(result.order_status).toBe("AWAITING_STORE_CONFIRMATION");
+        expect(result.confirmation_deadline).toBe("2026-12-24T12:10:00.000Z");
     });
 
     it("deve lançar erro se o carrinho não for encontrado", async () => {

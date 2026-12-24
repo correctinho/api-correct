@@ -9,4 +9,6 @@ export interface OutputProcessCartPaymentDTO {
   ecommerce_order_uuid: string;
   transaction_uuid: string;
   delivery_status: string;
+  order_status: string;
+  confirmation_deadline: string | null; // prazo da loja para confirmar (só pedidos com entrega)
 }

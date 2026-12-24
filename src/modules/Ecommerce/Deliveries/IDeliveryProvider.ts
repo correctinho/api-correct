@@ -53,4 +53,6 @@ export interface CreateDeliveryOutput {
 export interface IDeliveryProvider {
     quoteDelivery(input: QuoteDeliveryInput): Promise<QuoteDeliveryOutput>;
     createDelivery(input: CreateDeliveryInput): Promise<CreateDeliveryOutput>;
+    /** Cancela a corrida na Machine. Lança erro se a Machine não aceitar o cancelamento. */
+    cancelDelivery(externalDeliveryId: string): Promise<void>;
 }

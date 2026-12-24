@@ -4,7 +4,7 @@ import { CartPrismaRepository } from "../../../Carts/repositories/implementation
 import { AppUserItemPrismaRepository } from "../../../../AppUser/AppUserManagement/repositories/implementations-user-item/app-user-item-prisma.repository";
 import { PartnerConfigPrismaRepository } from "../../../../Company/PartnerConfig/repositories/implementations/prisma/partner-config-prisma.repository";
 import { EcommerceCheckoutPrismaRepository } from "../../repositories/implementations/ecommerce-checkout-prisma.repository";
-import { TaxiMachineProvider } from "../../../../../infra/providers/deliveries/TaxiMachineProvider/TaxiMachineProvider";
+import { DeliveryProviderSelector } from "../../../../../infra/providers/deliveries/DeliveryProviderSelector";
 import { CompanyAddressPrismaRepository } from "../../../../Company/CompanyAddress/repositories/implementations/company-address-prisma.repository";
 import { AppUserInfoPrismaRepository } from "../../../../AppUser/AppUserManagement/repositories/implementations-user-info/app-user-info-prisma.repository";
 
@@ -12,7 +12,7 @@ const cartRepository = new CartPrismaRepository();
 const userItemRepository = new AppUserItemPrismaRepository();
 const partnerConfigRepository = new PartnerConfigPrismaRepository();
 const ecommerceCheckoutRepository = new EcommerceCheckoutPrismaRepository();
-const deliveryProvider = new TaxiMachineProvider();
+const deliveryProvider = new DeliveryProviderSelector();
 const companyAddressRepository = new CompanyAddressPrismaRepository();
 const userInfoRepository = new AppUserInfoPrismaRepository();
 

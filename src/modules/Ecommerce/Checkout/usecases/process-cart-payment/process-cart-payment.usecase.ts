@@ -10,7 +10,6 @@ import { InputProcessCartPaymentDTO, OutputProcessCartPaymentDTO } from "./proce
 import { TransactionEntity } from "../../../../Payments/Transactions/entities/transaction-order.entity";
 import { ICompanyAddressRepository } from "../../../../Company/CompanyAddress/repositories/company-address.repository";
 import { IAppUserInfoRepository } from "../../../../AppUser/AppUserManagement/repositories/app-user-info.repository";
-import { prismaClient } from "../../../../../infra/databases/prisma.config";
 
 export class ProcessCartPaymentUseCase {
   constructor(
@@ -155,52 +154,15 @@ export class ProcessCartPaymentUseCase {
       isPrePaid
     });
 
-    // 9. Integração com Delivery 
-    try {
-      if (freightAmount > 0 && originAddr && userInfo && cart.destination_address) {
-        const dest = cart.destination_address;
-        const delivery = await this.deliveryProvider.createDelivery({
-          transactionUuid: result.ecommerce_order_uuid,
-          origin: {
-            address: `${originAddr.line1}, ${originAddr.line2 || 'S/N'}`,
-            neighborhood: originAddr.neighborhood,
-            city: originAddr.city,
-            state: originAddr.state,
-            lat: originAddr.latitude || 0,
-            lng: originAddr.longitude || 0,
-          },
-          destination: {
-            name: userInfo.full_name,
-            phone: userInfo.phone,
-            address: `${dest.line1}, ${dest.line2 || 'S/N'}`,
-            neighborhood: dest.neighborhood,
-            city: dest.city,
-            state: dest.state,
-            lat: dest.latitude || 0,
-            lng: dest.longitude || 0
-          }
-        });
-        // Sem o id da corrida o webhook da Machine não consegue achar a entrega.
-        await this.ecommerceCheckoutRepository.setDeliveryExternalId(result.ecommerce_order_uuid, delivery.externalDeliveryId);
-      }
-    } catch (e: any) {
-      console.warn("Aviso: Falha ao tentar acionar o sistema de entrega. Intervenção manual necessária.", {
-        order_uuid: result.ecommerce_order_uuid,
-        error: e.message,
-        stack: e.stack
-      });
-      // Atualiza o status para sinalizar falha na API de entrega
-      // result.delivery_status = 'PENDING_DISPATCH';
-      // await prismaClient.delivery.updateMany({
-      //   where: { ecommerce_order_uuid: result.ecommerce_order_uuid },
-      //   data: { status: 'PENDING_DISPATCH' }
-      // });
-    }
+    // 9. A corrida na Machine NÃO é aberta aqui: só depois que a loja confirma o pedido
+    // (Orders/usecases/confirm-order). Até lá o dinheiro fica em custódia.
 
     return {
       ecommerce_order_uuid: result.ecommerce_order_uuid,
       transaction_uuid: transactionEntity.uuid.uuid,
-      delivery_status: result.delivery_status
+      delivery_status: result.delivery_status,
+      order_status: result.order_status,
+      confirmation_deadline: result.confirmation_deadline
     };
   }
 }
