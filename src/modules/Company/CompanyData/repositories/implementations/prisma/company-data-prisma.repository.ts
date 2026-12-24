@@ -139,6 +139,7 @@ export class CompanyDataPrismaRepository implements ICompanyDataRepository {
 
     const partners = await prismaClient.businessInfo.findMany({
       where: {
+        is_delivery_provider: false, // empresa de entregas não aparece como loja
         NOT: {
           business_type: 'empregador'
         },
@@ -195,6 +196,7 @@ export class CompanyDataPrismaRepository implements ICompanyDataRepository {
         BusinessinfoBranch: {
           some: { branch_info_uuid: branch_uuid }
         },
+        is_delivery_provider: false, // empresa de entregas não aparece como loja
         NOT: {
           business_type: 'empregador'
         }

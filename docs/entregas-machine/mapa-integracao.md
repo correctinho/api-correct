@@ -31,3 +31,14 @@ Contexto de negócio (decisão do dono do produto): por enquanto a compra é pre
 - Se a entrega falhar, é cancelada ou nenhum entregador aceitar: estorna o pedido inteiro?
 - O parceiro precisa confirmar o pedido antes de o entregador ser chamado?
 - Código de confirmação de entrega e link de rastreio (`obterLinkRastreio`): mostrar ao usuário?
+
+## Motivo do cancelamento (`motivo_id`): investigado em 2026-12-24
+Coleção do Postman do usuário (47 requisições, mesma da documentação pública) lida por inteiro:
+- **Não existe rota que liste os motivos.** `POST /cancelar` pede `motivo_id` (inteiro) e a Machine responde com o erro 26 "Motivo do cancelamento não encontrado" se o número não existir.
+- O único número que aparece é `motivo_id: 7` num **exemplo** de corpo. Não há explicação do que significa; não usar sem confirmação.
+- Outros erros do cancelamento: 25 "Solicitação não encontrada". Só cancela corrida que não foi finalizada, cancelada ou não atendida.
+- No webhook de formato antigo, o bloco `cancelamento` traz `cancelada_por` (P passageiro, M condutor, C central) e `motivo` (texto): os motivos existem na central, mas como cadastro interno.
+- **Como obter:** perguntar ao suporte da Machine ou ver na central (cadastro de motivos de cancelamento). Depois colocar o número em `DELIVERY_CANCEL_REASON_ID`.
+
+## Assinatura do webhook (descoberta)
+A documentação de webhooks traz a seção "Assinatura de validação": cabeçalhos `Signature-V2` (HMAC-SHA-512 dos dados enviados com a chave da API) e `Signature` (obsoleto). A seção não diz exatamente **o que** entra no cálculo (corpo bruto ou campos). Hoje só validamos o `?token=` da URL. Perguntar à Machine o cálculo exato e validar a assinatura quando houver homologação (`req.rawBody` já está disponível na API).

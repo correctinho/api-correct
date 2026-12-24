@@ -84,6 +84,12 @@ O prazo não depende do cron: uma confirmação depois do vencimento é recusada
 ## Bug anterior encontrado pelos testes
 `PartnerConfigPrismaRepository.findByPartnerId` não carregava `dispatch_address_uuid`; toda compra com entrega seria recusada com "loja não configurou o endereço de despacho". Corrigido.
 
+## Empresa de entregas (Muralha)
+Cadastro por script, sem tela: `npm run seed:delivery-partner -- --document <CNPJ> --name "..." --email ... --phone ... --postal-code ... --line1 ... --line2 ... --neighborhood ... --city ... --state ..`
+- Cria endereço, empresa (ativa, `is_delivery_provider = true`) e a conta de negócio; imprime `MURALHA_ACCOUNT_UUID` para o `.env`.
+- Repetir é seguro (mesmo CNPJ devolve a mesma conta). Em banco que não é local exige `--allow-remote`.
+- A flag `business_info.is_delivery_provider` tira a empresa da lista de lojas do app (`findPartnersByAppUser` e `findPartnersByBranch`).
+
 ## Revisão de código (code-review) e o que foi feito
 | Achado | Tratamento |
 | --- | --- |
