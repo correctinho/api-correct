@@ -6,7 +6,7 @@ export class ProcessCartPaymentController {
 
   async handle(req: Request, res: Response): Promise<Response> {
     try {
-      const { cart_uuid, payment_method_uuid } = req.body;
+      const { cart_uuid, payment_method_uuid, incoming_pin } = req.body;
       const appUserInfoID = req.appUser.user_info_uuid; // From auth middleware
       const appUserUUID = req.appUser.appUserId;
 
@@ -18,7 +18,9 @@ export class ProcessCartPaymentController {
         cart_uuid,
         payment_method_uuid,
         appUserInfoID,
-        appUserUUID
+        appUserUUID,
+        incoming_pin,
+        existing_pin: req.appUser.transaction_pin ?? null,
       });
 
       return res.status(201).json(result);

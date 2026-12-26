@@ -8,6 +8,7 @@ import { DeliveryProviderSelector } from "../../../../../infra/providers/deliver
 import { OrderNotifier } from "../../../Orders/services/order-notifier";
 import { EcommerceOrderPrismaRepository } from "../../../Orders/repositories/ecommerce-order-prisma.repository";
 import { MailProviderSelector } from "../../../../../infra/providers/MailProvider/MailProviderSelector";
+import { PasswordBCrypt } from "../../../../../infra/shared/crypto/password.bcrypt";
 import { CompanyAddressPrismaRepository } from "../../../../Company/CompanyAddress/repositories/implementations/company-address-prisma.repository";
 import { AppUserInfoPrismaRepository } from "../../../../AppUser/AppUserManagement/repositories/implementations-user-info/app-user-info-prisma.repository";
 
@@ -28,6 +29,7 @@ const processCartPaymentUseCase = new ProcessCartPaymentUseCase(
   deliveryProvider,
   companyAddressRepository,
   userInfoRepository,
+  new PasswordBCrypt(),
   orderNotifier
 );
 

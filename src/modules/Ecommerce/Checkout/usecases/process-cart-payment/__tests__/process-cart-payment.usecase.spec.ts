@@ -10,6 +10,7 @@ describe("ProcessCartPaymentUseCase", () => {
     let mockDeliveryProvider: any;
     let mockCompanyAddressRepository: any;
     let mockUserInfoRepository: any;
+    let mockPinHasher: any;
 
     beforeEach(() => {
         process.env.DELIVERY_ENABLED = 'true';
@@ -32,6 +33,7 @@ describe("ProcessCartPaymentUseCase", () => {
         mockCompanyAddressRepository = {
             findById: jest.fn()
         };
+        mockPinHasher = { hash: jest.fn(), compare: jest.fn().mockResolvedValue(true) };
         mockUserInfoRepository = {
             find: jest.fn()
         };
@@ -43,7 +45,8 @@ describe("ProcessCartPaymentUseCase", () => {
             mockEcommerceCheckoutRepository,
             mockDeliveryProvider,
             mockCompanyAddressRepository,
-            mockUserInfoRepository
+            mockUserInfoRepository,
+            mockPinHasher
         );
     });
 
@@ -53,7 +56,9 @@ describe("ProcessCartPaymentUseCase", () => {
             cart_uuid: new Uuid().uuid,
             payment_method_uuid: new Uuid().uuid,
             appUserInfoID: new Uuid().uuid,
-            appUserUUID: new Uuid().uuid
+            appUserUUID: new Uuid().uuid,
+            incoming_pin: '1234',
+            existing_pin: 'hash-do-pin'
         };
 
         const benefitUuid = new Uuid().uuid;
@@ -69,6 +74,7 @@ describe("ProcessCartPaymentUseCase", () => {
                 }
             ],
             freight_amount: 500,
+            freight_quoted_at: new Date(),
             calculateTotalInCents: () => 1000,
             destination_address: {
                 line1: "Rua Teste",
@@ -158,7 +164,9 @@ describe("ProcessCartPaymentUseCase", () => {
             cart_uuid: new Uuid().uuid,
             payment_method_uuid: new Uuid().uuid,
             appUserInfoID: new Uuid().uuid,
-            appUserUUID: new Uuid().uuid
+            appUserUUID: new Uuid().uuid,
+            incoming_pin: '1234',
+            existing_pin: 'hash-do-pin'
         })).rejects.toThrow("Carrinho não encontrado.");
     });
 
@@ -168,7 +176,9 @@ describe("ProcessCartPaymentUseCase", () => {
             cart_uuid: new Uuid().uuid,
             payment_method_uuid: new Uuid().uuid,
             appUserInfoID: new Uuid().uuid,
-            appUserUUID: new Uuid().uuid
+            appUserUUID: new Uuid().uuid,
+            incoming_pin: '1234',
+            existing_pin: 'hash-do-pin'
         };
 
         mockCartRepository.findCartById.mockResolvedValue({
@@ -188,7 +198,9 @@ describe("ProcessCartPaymentUseCase", () => {
             cart_uuid: new Uuid().uuid,
             payment_method_uuid: new Uuid().uuid,
             appUserInfoID: new Uuid().uuid,
-            appUserUUID: new Uuid().uuid
+            appUserUUID: new Uuid().uuid,
+            incoming_pin: '1234',
+            existing_pin: 'hash-do-pin'
         };
 
         const benefitUuid = new Uuid().uuid;
@@ -200,6 +212,7 @@ describe("ProcessCartPaymentUseCase", () => {
                 { quantity: 1, product: { price_in_cents: 2000 } } // Total 20 reais
             ],
             freight_amount: 1000, // + 10 reais de frete (Total: 3000)
+            freight_quoted_at: new Date(),
             calculateTotalInCents: () => 2000
         });
 
@@ -219,5 +232,20 @@ describe("ProcessCartPaymentUseCase", () => {
         // Act & Assert
         await expect(processCartPaymentUseCase.execute(mockInput))
             .rejects.toThrow("Saldo insuficiente para realizar esta compra.");
+    });
+
+    it("deve recusar sem PIN, com PIN errado ou sem PIN cadastrado, antes de ler o carrinho ou mexer em dinheiro", async () => {
+        const base = { cart_uuid: new Uuid().uuid, payment_method_uuid: new Uuid().uuid, appUserInfoID: new Uuid().uuid, appUserUUID: new Uuid().uuid };
+
+        await expect(processCartPaymentUseCase.execute({ ...base, incoming_pin: '1234', existing_pin: null }))
+            .rejects.toMatchObject({ statusCode: 403 });
+        await expect(processCartPaymentUseCase.execute({ ...base, incoming_pin: '', existing_pin: 'hash' }))
+            .rejects.toMatchObject({ statusCode: 400 });
+        mockPinHasher.compare.mockResolvedValueOnce(false);
+        await expect(processCartPaymentUseCase.execute({ ...base, incoming_pin: '0000', existing_pin: 'hash' }))
+            .rejects.toMatchObject({ statusCode: 403, message: "PIN de transação inválido." });
+
+        expect(mockCartRepository.findCartById).not.toHaveBeenCalled();
+        expect(mockEcommerceCheckoutRepository.processCheckout).not.toHaveBeenCalled();
     });
 });

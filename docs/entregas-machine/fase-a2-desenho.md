@@ -138,3 +138,4 @@ Cadastro por script, sem tela: `npm run seed:delivery-partner -- --document <CNP
 - Pendente: commit (primeiro o submódulo `prisma/`), aplicar a migration em produção junto com o usuário.
 - 2026-12-24: fechamento da API (carrinho reaproveitado, trava de toque duplo, `DELIVERY_ENABLED`, avisos, listagens, alerta de pedido sem id).
 - 2026-12-26: fase B (tela Pedidos no portal do parceiro) escrita e testada contra a API local; conferência visual pendente.
+- 2026-12-26: fase C (API): checkout exige PIN de transação (403 se errado/ausente), cotação de frete vence em 15 min (409), cotação exige cidade/UF, detalhe do carrinho informa `deliveryAvailable`; corrigido `findCartById` que não carregava `freight_quoted_at`. 53 testes e2e de Ecommerce passam. Mega App: escolha "Retirar na loja / Receber em casa", frete, PIN e pagamento real testados no Chrome headless contra a API local.

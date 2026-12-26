@@ -3,6 +3,8 @@ export interface InputProcessCartPaymentDTO {
   payment_method_uuid: string; // O UserItem selecionado
   appUserInfoID: string;
   appUserUUID: string;
+  incoming_pin: string; // PIN digitado pelo usuário
+  existing_pin: string | null; // hash do PIN guardado (vem do login)
 }
 
 export interface OutputProcessCartPaymentDTO {

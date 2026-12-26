@@ -1,4 +1,5 @@
 import request from 'supertest';
+import bcrypt from 'bcryptjs';
 import { v4 as uuidV4 } from 'uuid';
 import { prismaClient } from '../../../infra/databases/prisma.config';
 import { app } from '../../../app';
@@ -62,7 +63,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
     };
     const comprar = async () => {
         const res = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${userToken}`)
-            .send({ cart_uuid: await novoCarrinho(), payment_method_uuid: ids.benefitWallet });
+            .send({ cart_uuid: await novoCarrinho(), payment_method_uuid: ids.benefitWallet, incoming_pin: '1234' });
         expect(status(res)).toEqual({ status: 201, body: undefined });
         return res.body.ecommerce_order_uuid as string;
     };
@@ -142,7 +143,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
 
         await prismaClient.userInfo.create({ data: { uuid: ids.userInfo, document: '52998224725', full_name: 'Cliente Entrega', phone: '67999990000', date_of_birth: '01/01/2000' } });
         await prismaClient.userAuth.create({
-            data: { uuid: ids.userAuth, user_info_uuid: ids.userInfo, document: '52998224725', email: `cliente-ent-${Date.now()}@teste.com`, password: 'hash', is_active: true, is_email_verified: true },
+            data: { uuid: ids.userAuth, user_info_uuid: ids.userInfo, document: '52998224725', email: `cliente-ent-${Date.now()}@teste.com`, password: 'hash', transaction_pin: await bcrypt.hash('1234', 4), is_active: true, is_email_verified: true },
         });
         for (const [uuid, name] of [[ids.benefit, 'Vale Entrega'], [ids.cashbackItem, 'Correct Entrega']]) {
             await prismaClient.item.create({ data: { uuid, name, description: name, item_type: 'gratuito', item_category: 'pre_pago', created_at: newDateF(new Date()) } });
@@ -410,7 +411,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         const saved = process.env.MURALHA_ACCOUNT_UUID;
         process.env.MURALHA_ACCOUNT_UUID = '';
         const res = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${userToken}`)
-            .send({ cart_uuid: await novoCarrinho(), payment_method_uuid: ids.benefitWallet });
+            .send({ cart_uuid: await novoCarrinho(), payment_method_uuid: ids.benefitWallet, incoming_pin: '1234' });
         process.env.MURALHA_ACCOUNT_UUID = saved;
         expect(status(res)).toMatchObject({ status: 503 });
         expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore);
@@ -421,7 +422,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         process.env.DELIVERY_ENABLED = 'false';
         try {
             const pay = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${userToken}`)
-                .send({ cart_uuid: await novoCarrinho(), payment_method_uuid: ids.benefitWallet });
+                .send({ cart_uuid: await novoCarrinho(), payment_method_uuid: ids.benefitWallet, incoming_pin: '1234' });
             expect(status(pay)).toMatchObject({ status: 503 });
             const quote = await request(app).post(`/ecommerce/cart/${await novoCarrinho()}/quote-freight`).set('Authorization', `Bearer ${userToken}`).send({});
             expect(quote.status).toBe(503);
@@ -511,5 +512,105 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         expect((await cron()).body.result.stuckWithoutDeliveryId).toBeGreaterThanOrEqual(1);
         await cron();
         expect(FakeMailProvider.to('equipe-alerta@teste.com').filter(m => m.subject.includes(orderId))).toHaveLength(1);
+    });
+
+    it('PIN: sem PIN é 400, PIN errado é 403, e nada é debitado nem criado', async () => {
+        const cartId = await novoCarrinho();
+        const userBefore = (await wallet(ids.benefitWallet))!.balance;
+        const ordersBefore = await prismaClient.ecommerceOrder.count({ where: { user_info_uuid: ids.userInfo } });
+        const pay = (body: object) => request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${userToken}`).send({ cart_uuid: cartId, payment_method_uuid: ids.benefitWallet, ...body });
+
+        expect((await pay({})).status).toBe(400);
+        const wrong = await pay({ incoming_pin: '0000' });
+        expect(wrong.status).toBe(403);
+        expect(wrong.body.error).toMatch(/PIN/);
+
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore);
+        expect(await prismaClient.ecommerceOrder.count({ where: { user_info_uuid: ids.userInfo } })).toBe(ordersBefore);
+        expect(FakeMailProvider.sent).toHaveLength(0);
+    });
+
+    it('cotação de frete vencida (mais de 15 min): compra recusada com 409 e nada é debitado', async () => {
+        const cartId = await novoCarrinho();
+        await prismaClient.cart.update({ where: { uuid: cartId }, data: { freight_quoted_at: new Date(Date.now() - 20 * 60 * 1000) } });
+        const userBefore = (await wallet(ids.benefitWallet))!.balance;
+        const res = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${userToken}`)
+            .send({ cart_uuid: cartId, payment_method_uuid: ids.benefitWallet, incoming_pin: '1234' });
+        expect(status(res)).toMatchObject({ status: 409 });
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore);
+    });
+
+    it('detalhe do carrinho informa se a entrega está disponível (chave geral ligada e loja com endereço de despacho)', async () => {
+        const cartId = await novoCarrinho();
+        const get = () => request(app).get(`/ecommerce/cart/${cartId}`).set('Authorization', `Bearer ${userToken}`);
+        expect((await get()).body.deliveryAvailable).toBe(true);
+
+        process.env.DELIVERY_ENABLED = 'false';
+        try { expect((await get()).body.deliveryAvailable).toBe(false); } finally { process.env.DELIVERY_ENABLED = 'true'; }
+
+        const config = await prismaClient.partnerConfig.findFirst({ where: { business_info_uuid: businessId } });
+        await prismaClient.partnerConfig.update({ where: { uuid: config!.uuid }, data: { dispatch_address_uuid: null } });
+        try { expect((await get()).body.deliveryAvailable).toBe(false); }
+        finally { await prismaClient.partnerConfig.update({ where: { uuid: config!.uuid }, data: { dispatch_address_uuid: config!.dispatch_address_uuid } }); }
+    });
+
+    it('cotação de frete exige rua, número, bairro, cidade e estado', async () => {
+        const cartId = await novoCarrinho();
+        const quote = (body: object) => request(app).post(`/ecommerce/cart/${cartId}/quote-freight`).set('Authorization', `Bearer ${userToken}`).send(body);
+        const full = { destination_street: 'Rua A', destination_number: '10', destination_neighborhood: 'Centro', destination_city: 'Campo Grande', destination_state: 'MS', destination_cep: '79002000', destination_lat: -20.46, destination_lng: -54.61 };
+
+        expect((await quote({ ...full, destination_city: '' })).status).toBe(400);
+        expect((await quote({ ...full, destination_state: undefined })).status).toBe(400);
+        expect((await quote({ ...full, destination_number: '' })).status).toBe(400);
+        const ok = await quote(full); // sem país: assume Brasil
+        expect(status(ok)).toEqual({ status: 200, body: undefined });
+        expect(ok.body.freight_amount).toBeGreaterThan(0);
+    });
+
+    it('cotação: só o dono do carrinho cota (outro usuário recebe 404 e o carrinho não muda); número JSON é aceito', async () => {
+        const cartId = await novoCarrinho();
+        const before = await prismaClient.cart.findUnique({ where: { uuid: cartId } });
+        const strangerAuth = uuidV4(); const strangerInfo = uuidV4();
+        await prismaClient.userInfo.create({ data: { uuid: strangerInfo, document: '11144477735', full_name: 'Outro', date_of_birth: '01/01/2000' } });
+        await prismaClient.userAuth.create({ data: { uuid: strangerAuth, user_info_uuid: strangerInfo, document: '11144477735', email: `outro-${Date.now()}@teste.com`, password: 'hash', is_active: true, is_email_verified: true } });
+        const strangerToken = new AppUserJWToken().create({ uuid: { uuid: strangerAuth } } as any);
+        const body = { destination_street: 'Rua A', destination_number: 10, destination_neighborhood: 'Centro', destination_city: 'Campo Grande', destination_state: 'MS', destination_cep: '79002000', destination_lat: -20.46, destination_lng: -54.61 };
+        try {
+            const res = await request(app).post(`/ecommerce/cart/${cartId}/quote-freight`).set('Authorization', `Bearer ${strangerToken}`).send(body);
+            expect(res.status).toBe(404);
+            const after = await prismaClient.cart.findUnique({ where: { uuid: cartId } });
+            expect(after!.freight_amount).toBe(before!.freight_amount);
+            expect(after!.destination_address_uuid).toBe(before!.destination_address_uuid);
+        } finally {
+            await prismaClient.userAuth.deleteMany({ where: { uuid: strangerAuth } });
+            await prismaClient.userInfo.deleteMany({ where: { uuid: strangerInfo } });
+        }
+        const own = await request(app).post(`/ecommerce/cart/${cartId}/quote-freight`).set('Authorization', `Bearer ${userToken}`).send(body);
+        expect(own.status).toBe(200);
+    });
+
+    it('entrega não é oferecida se o endereço de despacho da loja estiver incompleto', async () => {
+        const cartId = await novoCarrinho();
+        const config = await prismaClient.partnerConfig.findFirst({ where: { business_info_uuid: businessId } });
+        const addr = await prismaClient.address.findUnique({ where: { uuid: config!.dispatch_address_uuid! } });
+        const get = () => request(app).get(`/ecommerce/cart/${cartId}`).set('Authorization', `Bearer ${userToken}`);
+        try {
+            await prismaClient.address.update({ where: { uuid: addr!.uuid }, data: { latitude: null } });
+            expect((await get()).body.deliveryAvailable).toBe(false);
+        } finally {
+            await prismaClient.address.update({ where: { uuid: addr!.uuid }, data: { latitude: addr!.latitude } });
+        }
+        expect((await get()).body.deliveryAvailable).toBe(true);
+    });
+
+    it('FREIGHT_QUOTE_TTL_MINUTES inválido volta para 15 min (cotação velha continua sendo recusada)', async () => {
+        const cartId = await novoCarrinho();
+        await prismaClient.cart.update({ where: { uuid: cartId }, data: { freight_quoted_at: new Date(Date.now() - 20 * 60 * 1000) } });
+        process.env.FREIGHT_QUOTE_TTL_MINUTES = 'quinze';
+        try {
+            const res = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${userToken}`)
+                .send({ cart_uuid: cartId, payment_method_uuid: ids.benefitWallet, incoming_pin: '1234' });
+            expect(res.status).toBe(409);
+        } finally { delete process.env.FREIGHT_QUOTE_TTL_MINUTES; }
     });
 });

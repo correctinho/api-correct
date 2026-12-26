@@ -4,6 +4,7 @@ import { IDeliveryProvider } from "../../../Deliveries/IDeliveryProvider";
 import { QuoteCartFreightInput, QuoteCartFreightOutput } from "./quote-cart-freight.dto";
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
 import { CustomError } from "../../../../../errors/custom.error";
+import { freightQuoteTtlMinutes } from "../../services/freight-quote-ttl";
 import { geocodeAddress } from "../../../../../utils/geocoder";
 
 import { AddressEntity } from "../../../../../infra/shared/address/address.entity";
@@ -23,9 +24,23 @@ export class QuoteCartFreightUseCase {
         const cartId = new Uuid(input.cart_uuid);
         const cart = await this.cartRepository.findCartById(cartId);
 
-        if (!cart) {
+        // Só o dono do carrinho pode cotar (a cotação grava frete e endereço no carrinho).
+        if (!cart || cart.user_info_uuid.uuid !== input.user_info_uuid) {
             throw new CustomError("Carrinho não encontrado.", 404);
         }
+
+        // O app pode mandar número como número JSON: normaliza tudo para texto antes de validar.
+        for (const k of ['destination_street', 'destination_number', 'destination_neighborhood', 'destination_city', 'destination_state', 'destination_cep', 'destination_complement', 'destination_country'] as const) {
+            if (input[k] !== undefined && input[k] !== null) (input as any)[k] = String(input[k]).trim();
+        }
+
+        if (!input.destination_street || !input.destination_number || !input.destination_neighborhood) {
+            throw new CustomError("Informe rua, número e bairro do endereço de entrega.", 400);
+        }
+        if (!input.destination_city || !input.destination_state) {
+            throw new CustomError("Informe a cidade e o estado do endereço de entrega.", 400);
+        }
+        input.destination_country = input.destination_country || 'Brasil';
 
         const businessInfoUuidStr = cart.business_info_uuid.uuid;
         const partnerConfig = await this.partnerConfigRepository.findByBusinessInfoId(businessInfoUuidStr);
@@ -95,7 +110,7 @@ export class QuoteCartFreightUseCase {
 
             const quote = await this.deliveryProvider.quoteDelivery(payload);
 
-            const ttlMinutes = parseInt(process.env.FREIGHT_QUOTE_TTL_MINUTES || '15', 10);
+            const ttlMinutes = freightQuoteTtlMinutes();
             const quotedAt = new Date();
             const expiresAt = new Date(quotedAt.getTime() + ttlMinutes * 60000);
 

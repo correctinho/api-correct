@@ -1,9 +1,13 @@
 import { Request, Response } from "express";
 import { ICartRepository } from "../../repositories/cart.repository";
+import { IPartnerConfigRepository } from "../../../../Company/PartnerConfig/repositories/partner-config.repository";
 import { GetCartDetailsUsecase } from "./get-cart-details.usecase";
 
 export class GetCartDetailsController {
-    constructor(private readonly cartRepository: ICartRepository) { }
+    constructor(
+        private readonly cartRepository: ICartRepository,
+        private readonly partnerConfigRepository: IPartnerConfigRepository,
+    ) { }
 
     async handle(req: Request, res: Response) {
         try {
@@ -11,7 +15,7 @@ export class GetCartDetailsController {
             data.cartId = req.params.cartId
             data.userId = req.appUser.user_info_uuid
 
-            const usecase = new GetCartDetailsUsecase(this.cartRepository);
+            const usecase = new GetCartDetailsUsecase(this.cartRepository, this.partnerConfigRepository);
             const result = await usecase.execute({
                 userId: data.userId,
                 cartId: req.params.cartId

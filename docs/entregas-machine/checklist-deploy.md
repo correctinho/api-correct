@@ -58,6 +58,11 @@ Só quando a fase B (tela Pedidos), a fase C (Mega App) e a Machine estiverem pr
 - [ ] Variáveis do passo 3 (as de entrega), cadastro da rota do cron no cron-job.org (a cada 1 minuto: `POST /cron/ecommerce/expire-orders`).
 - [ ] Por último, `DELIVERY_ENABLED=true`.
 
+## Fase C (app do cliente): ordem do deploy
+- O pagamento do carrinho (`POST /ecommerce/cart/checkout`) agora **exige o PIN de transação** e recusa cotação de frete com mais de 15 minutos (409). Versões antigas do Mega App não enviam o PIN e deixam de conseguir pagar carrinho.
+- Hoje a retirada na loja não passa por esse endpoint (o pagamento é no balcão) e a entrega está desligada em produção, então o risco é baixo. Mesmo assim: publicar **o Mega App junto ou antes** da API, e só depois ligar `DELIVERY_ENABLED=true`.
+- Quem nunca criou o PIN vê "Você ainda não criou o seu PIN de transação": o app já obriga a criar o PIN no login.
+
 ## Se algo der errado
 - Voltar o **código** (reverter o deploy na Vercel) é seguro: as migrations só acrescentam e o código antigo as ignora.
 - Não apagar colunas/tabelas novas. Voltar o **banco** só pelo backup do passo 0, e só em último caso.

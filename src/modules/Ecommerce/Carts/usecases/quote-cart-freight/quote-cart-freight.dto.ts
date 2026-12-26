@@ -1,5 +1,7 @@
 export interface QuoteCartFreightInput {
     cart_uuid: string;
+    /** Dono do carrinho (vem do token). */
+    user_info_uuid: string;
     destination_lat?: number;
     destination_lng?: number;
     destination_street: string;

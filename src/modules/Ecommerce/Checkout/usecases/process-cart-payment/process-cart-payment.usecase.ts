@@ -1,3 +1,4 @@
+import { freightQuoteTtlMinutes } from "../../../Carts/services/freight-quote-ttl";
 import { TransactionStatus } from "@prisma/client";
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
 import { CustomError } from "../../../../../errors/custom.error";
@@ -10,6 +11,7 @@ import { InputProcessCartPaymentDTO, OutputProcessCartPaymentDTO } from "./proce
 import { TransactionEntity } from "../../../../Payments/Transactions/entities/transaction-order.entity";
 import { ICompanyAddressRepository } from "../../../../Company/CompanyAddress/repositories/company-address.repository";
 import { IAppUserInfoRepository } from "../../../../AppUser/AppUserManagement/repositories/app-user-info.repository";
+import { IPasswordCrypto } from "../../../../../infra/shared/crypto/password.crypto";
 
 export class ProcessCartPaymentUseCase {
   constructor(
@@ -20,11 +22,23 @@ export class ProcessCartPaymentUseCase {
     private deliveryProvider: IDeliveryProvider,
     private companyAddressRepository: ICompanyAddressRepository, // INJEÇÃO RESTAURADA: Mantendo os domínios separados!
     private userInfoRepository: IAppUserInfoRepository,
+    private pinHasher: IPasswordCrypto,
     private orderNotifier?: { notifyNewOrder(orderUuid: string): Promise<void> },
   ) { }
 
   async execute(data: InputProcessCartPaymentDTO): Promise<OutputProcessCartPaymentDTO> {
     const { cart_uuid, payment_method_uuid, appUserInfoID } = data;
+
+    // 0. PIN de transação: confirma que quem paga é o dono da conta (mesma regra dos outros pagamentos do app)
+    if (!data.existing_pin) {
+      throw new CustomError("Você ainda não criou o seu PIN de transação.", 403);
+    }
+    if (!data.incoming_pin) {
+      throw new CustomError("Informe o seu PIN de transação.", 400);
+    }
+    if (!(await this.pinHasher.compare(String(data.incoming_pin), data.existing_pin))) {
+      throw new CustomError("PIN de transação inválido.", 403);
+    }
 
     // 1. Busca e valida o Carrinho
     const cart = await this.cartRepository.findCartById(new Uuid(cart_uuid));
@@ -74,15 +88,17 @@ export class ProcessCartPaymentUseCase {
       throw new CustomError("Entrega indisponível no momento.", 503);
     }
 
-    // if (freightAmount > 0) {
-    //   if (!cart.freight_quoted_at) {
-    //     throw new CustomError("Cotação de frete inválida. Calcule novamente.", 400);
-    //   }
-    //   const diffInMinutes = (new Date().getTime() - new Date(cart.freight_quoted_at).getTime()) / (1000 * 60);
-    //   if (diffInMinutes > 15) {
-    //     throw new CustomError("Cotação de frete expirada. Calcule novamente.", 400);
-    //   }
-    // }
+    // A cotação do frete vale por FREIGHT_QUOTE_TTL_MINUTES (padrão 15, o mesmo prazo informado ao app na cotação)
+    if (freightAmount > 0) {
+      if (!cart.freight_quoted_at) {
+        throw new CustomError("Cotação de frete inválida. Calcule o frete novamente.", 409);
+      }
+      const ttlMinutes = freightQuoteTtlMinutes();
+      const ageMinutes = (Date.now() - new Date(cart.freight_quoted_at).getTime()) / 60000;
+      if (ageMinutes > ttlMinutes) {
+        throw new CustomError("Cotação de frete expirada. Calcule o frete novamente.", 409);
+      }
+    }
 
     // A entidade devolve o saldo em reais; o total do carrinho está em centavos.
     const userBalanceInCents = Math.round(userItem.balance * 100);

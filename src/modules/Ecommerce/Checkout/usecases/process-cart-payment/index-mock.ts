@@ -7,6 +7,7 @@ import { EcommerceCheckoutPrismaRepository } from "../../repositories/implementa
 import { TaxiMachineProvider } from "../../../../../infra/providers/deliveries/TaxiMachineProvider/TaxiMachineProvider";
 import { CompanyAddressPrismaRepository } from "../../../../Company/CompanyAddress/repositories/implementations/company-address-prisma.repository";
 import { AppUserInfoPrismaRepository } from "../../../../AppUser/AppUserManagement/repositories/implementations-user-info/app-user-info-prisma.repository";
+import { PasswordBCrypt } from "../../../../../infra/shared/crypto/password.bcrypt";
 import { MockTaxiMachineDeliveryProvider } from "../../../Deliveries/mockTaxiMachineProvider";
 
 const cartRepository = new CartPrismaRepository();
@@ -24,7 +25,8 @@ const processCartPaymentUseCase = new ProcessCartPaymentUseCase(
   ecommerceCheckoutRepository,
   deliveryProvider,
   companyAddressRepository,
-  userInfoRepository
+  userInfoRepository,
+  new PasswordBCrypt()
 );
 
 const processCartPaymentController = new ProcessCartPaymentController(

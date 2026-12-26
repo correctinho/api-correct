@@ -41,4 +41,6 @@ export interface OutputGetCartDetailsDTO {
         totalPrice: number;
     }[];
     checkoutReady: boolean;
+    /** Entrega disponível: chave geral ligada e a loja com endereço de despacho configurado. */
+    deliveryAvailable: boolean;
 }

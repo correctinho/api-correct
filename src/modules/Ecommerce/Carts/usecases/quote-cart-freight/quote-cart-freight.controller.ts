@@ -23,6 +23,7 @@ export class QuoteCartFreightController {
 
             const result = await this.useCase.execute({
                 cart_uuid: uuid,
+                user_info_uuid: req.appUser.user_info_uuid,
                 destination_lat,
                 destination_lng,
                 destination_street,
