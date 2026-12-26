@@ -13,6 +13,10 @@ export class PayInvoiceUsecase {
       throw new CustomError("Fatura não encontrada", 404);
     }
 
+    if (invoice.status === "CANCELED") {
+      throw new CustomError("Fatura cancelada não pode ser paga", 400);
+    }
+
     if (invoice.status === "PAID") {
         // use 400
       throw new CustomError("Fatura já está paga", 400);

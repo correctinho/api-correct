@@ -4,6 +4,7 @@ import { expireSubscriptionsJob, processGracePeriodJob } from '../../modules/Cro
 import { generateEmployerInvoicesJob } from '../../modules/CronJobs/Invoices/GenerateInvoicesJob';
 import { cancelAbandonedPOSTransactionsJob } from '../../modules/CronJobs/Transactions';
 import { expireEcommerceOrdersJob } from '../../modules/CronJobs/Ecommerce';
+import { releasePartnerCreditsJob } from '../../modules/CronJobs/Payments';
 import { logger } from '../../infra/logger/winston.logger';
 
 const cronRouter = Router();
@@ -188,6 +189,18 @@ cronRouter.post('/cron/ecommerce/expire-orders', async (req: Request, res: Respo
     } catch (error: any) {
         logger.error(`[HTTP Cron] ❌ Erro ao executar ${expireEcommerceOrdersJob.name}:`, error);
         return res.status(500).json({ success: false, job: expireEcommerceOrdersJob.name, error: error?.message || 'Erro interno', timestamp: new Date().toISOString() });
+    }
+});
+
+// Job: liberar para o saldo da loja os créditos (pós-pago/B2B) cuja data de acerto chegou. Chamar 1 vez por dia.
+cronRouter.post('/cron/payments/release-partner-credits', async (req: Request, res: Response) => {
+    const startTime = Date.now();
+    try {
+        const result = await releasePartnerCreditsJob.execute();
+        return res.status(200).json({ success: true, job: releasePartnerCreditsJob.name, result, duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() });
+    } catch (error: any) {
+        logger.error(`[HTTP Cron] ❌ Erro ao executar ${releasePartnerCreditsJob.name}:`, error);
+        return res.status(500).json({ success: false, job: releasePartnerCreditsJob.name, error: error?.message || 'Erro interno', timestamp: new Date().toISOString() });
     }
 });
 

@@ -1,6 +1,7 @@
 import { expireSubscriptionsJob, processGracePeriodJob } from '../../modules/CronJobs/Subscriptions';
 import { generateEmployerInvoicesJob } from '../../modules/CronJobs/Invoices/GenerateInvoicesJob';
 import { expireEcommerceOrdersJob } from '../../modules/CronJobs/Ecommerce';
+import { releasePartnerCreditsJob } from '../../modules/CronJobs/Payments';
 import { prismaClient } from '../databases/prisma.config';
 import { CronManager } from './CronManager'; // Ajuste o caminho
 
@@ -29,6 +30,8 @@ export function setupCronJobs(): void {
   cronManager.registerJob(generateEmployerInvoicesJob);
   // Job 3: Expirar pedidos de entrega (prazo da loja e corrida sem entregador)
   cronManager.registerJob(expireEcommerceOrdersJob);
+  // Job 4: Liberar para o saldo da loja os créditos cuja data de acerto chegou
+  cronManager.registerJob(releasePartnerCreditsJob);
   // const sendEmailJob = new SendEmailJob(mailProvider);
   // cronManager.registerJob(sendEmailJob);
 

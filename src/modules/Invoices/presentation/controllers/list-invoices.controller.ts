@@ -15,7 +15,11 @@ export class ListInvoicesController {
       reference_month: reference_month as string,
     };
 
-    const result = await this.listInvoicesUseCase.execute(input);
-    return response.status(200).json(result);
+    try {
+      const result = await this.listInvoicesUseCase.execute(input);
+      return response.status(200).json(result);
+    } catch (err: any) {
+      return response.status(err.statusCode || 500).json({ error: err.message || "Erro interno" });
+    }
   }
 }

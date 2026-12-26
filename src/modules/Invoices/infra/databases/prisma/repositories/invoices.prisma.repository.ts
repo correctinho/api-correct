@@ -1,3 +1,4 @@
+import { CustomError } from "../../../../../../errors/custom.error";
 import { prismaClient } from "../../../../../../infra/databases/prisma.config";
 import { IInvoicesRepository } from "../../../../domain/interfaces/invoices-repository.interface";
 import { ListInvoicesInputDTO } from "../../../../application/dtos/list-invoices.dto";
@@ -58,13 +59,18 @@ export class InvoicesPrismaRepository implements IInvoicesRepository {
   }
 
   async payInvoice(uuid: string): Promise<EmployerInvoice> {
-    return prismaClient.employerInvoice.update({
-      where: { uuid },
+    // Condicional: só faturas pendentes ou vencidas viram pagas (cancelada e já paga não), mesmo com cliques simultâneos.
+    const updated = await prismaClient.employerInvoice.updateMany({
+      where: { uuid, status: { in: [InvoiceStatus.PENDING, InvoiceStatus.OVERDUE] } },
       data: {
         status: InvoiceStatus.PAID,
         paid_at: new Date(),
       },
     });
+    if (updated.count === 0) {
+      throw new CustomError('Esta fatura não pode ser marcada como paga (já paga ou cancelada).', 400);
+    }
+    return prismaClient.employerInvoice.findUniqueOrThrow({ where: { uuid } });
   }
 }
 

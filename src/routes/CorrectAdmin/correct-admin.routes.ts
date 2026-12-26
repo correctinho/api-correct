@@ -124,12 +124,12 @@ correctAdminRouter.patch("/admin/business/:uuid/resend-access", correctIsAuth, a
 })
 
 // list invoices
-correctAdminRouter.get("/admin/invoices", correctIsAuth, async (req, res) => {
+correctAdminRouter.get("/admin/invoices", correctIsAuth, requireCorrectAdmin, async (req, res) => {
   await listInvoicesController.handle(req, res)
 })
 
 // pay invoice
-correctAdminRouter.patch("/admin/invoices/:uuid/pay", correctIsAuth, async (req, res) => {
+correctAdminRouter.patch("/admin/invoices/:uuid/pay", correctIsAuth, requireCorrectAdmin, async (req, res) => {
   await payInvoiceController.handle(req, res)
 })
 
