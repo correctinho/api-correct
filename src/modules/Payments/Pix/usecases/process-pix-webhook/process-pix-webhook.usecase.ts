@@ -174,7 +174,8 @@ export class ProcessPixWebhookUsecase {
         );
         const EPSILON = 0.001;
         // Validação de valor
-        const receivedAmountInCents = parseFloat(pixPayment.valor) * 100;
+        // Math.round: parseFloat('19.99') * 100 dá 1998.9999999999998 e a cobrança era recusada.
+        const receivedAmountInCents = Math.round(parseFloat(pixPayment.valor) * 100);
         // if (Math.abs(transaction.net_price - receivedAmountInCents) > EPSILON) {
         //     console.log("CAIU AQUI *********")
         //     const errorMessage = `ERRO DE VALOR para CASH_IN_PIX_USER (tx: ${transaction.uuid.uuid}). Esperado: ${transaction.net_price} (reais), Recebido: ${receivedAmountInCents} (reais). Diferença maior que ${EPSILON}.`;
@@ -186,11 +187,24 @@ export class ProcessPixWebhookUsecase {
         transaction.setPixPaymentDetails(pixPayment.endToEndId, paidAtString);
 
         // Delega para o repositório a lógica transacional de crédito e persistência
-        const result =
-            await this.transactionRepository.processAppUserPixCreditPayment(
-                transaction,
-                receivedAmountInCents
-            );
+        let result;
+        try {
+            result =
+                await this.transactionRepository.processAppUserPixCreditPayment(
+                    transaction,
+                    receivedAmountInCents
+                );
+        } catch (err: any) {
+            // Reenvio do aviso (ou corrida entre dois avisos): se a cobrança já está paga, não é falha.
+            if (err?.statusCode === 409 && transaction.provider_tx_id) {
+                const current = await this.transactionRepository.findByProviderTxId(transaction.provider_tx_id);
+                if (current && current.status === TransactionStatus.success) {
+                    console.warn(`AVISO: Pix da transação ${transaction.uuid.uuid} já havia sido creditado. Ignorando reenvio.`);
+                    return;
+                }
+            }
+            throw err;
+        }
 
         if (result.success) {
             console.log(

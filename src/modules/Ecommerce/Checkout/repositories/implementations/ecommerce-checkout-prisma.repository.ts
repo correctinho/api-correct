@@ -1,8 +1,9 @@
+import { debitUserItemGuarded, postPaidSettlementDate } from '../../../../../infra/databases/money-guards';
 import { IEcommerceCheckoutRepository, ProcessCheckoutData } from "../ecommerce-checkout.repository";
 import { prismaClient } from "../../../../../infra/databases/prisma.config";
 import { v4 as uuidV4 } from "uuid";
 import { CustomError } from "../../../../../errors/custom.error";
-import { calculatePostPaidCycleSettlementDateAsDate, newDateF } from "../../../../../utils/date";
+import { newDateF } from "../../../../../utils/date";
 
 export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepository {
   async processCheckout(data: ProcessCheckoutData): Promise<{ ecommerce_order_uuid: string; delivery_status: string; order_status: string; confirmation_deadline: string | null; }> {
@@ -45,18 +46,14 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
         throw new CustomError("Este carrinho já foi pago ou foi alterado. Confira seus pedidos.", 409);
       }
 
-      // 1. Validações de saldo atômicas
-      const debitedUserItem = await tx.userItem.findUnique({
-        where: { uuid: debitedUserItemId },
-        select: { balance: true }
-      });
-
-      if (!debitedUserItem || debitedUserItem.balance < totalAmountToDecrement) {
-        throw new CustomError("Saldo insuficiente ou carteira não encontrada.", 403);
-      }
-
-      const debitedUserItemBalanceBefore = debitedUserItem.balance;
-      const debitedUserItemBalanceAfter = debitedUserItemBalanceBefore - totalAmountToDecrement;
+      // 1. Débito condicional no banco: só desconta se o saldo ainda cobrir o valor (sem corrida entre dois carrinhos).
+      const debitedUserItemBalanceAfter = await debitUserItemGuarded(
+        tx,
+        debitedUserItemId,
+        totalAmountToDecrement,
+        "Saldo insuficiente ou carteira não encontrada."
+      );
+      const debitedUserItemBalanceBefore = debitedUserItemBalanceAfter + totalAmountToDecrement;
 
       // Carteira Correct para Cashback
       const correctUserItem = await tx.userItem.findFirst({
@@ -116,22 +113,16 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
 
       // 2.1 Verifica Estoque e Decrementa
       for (const item of data.cartEntity.items) {
-        await tx.products.update({
-          where: { uuid: item.product.uuid.uuid },
-          data: {
-            stock: {
-              decrement: item.quantity
-            }
-          }
+        const stockUpdated = await tx.products.updateMany({
+          where: { uuid: item.product.uuid.uuid, stock: { gte: item.quantity } },
+          data: { stock: { decrement: item.quantity } }
         });
+        if (stockUpdated.count === 0) {
+          throw new CustomError("Estoque insuficiente para um dos itens do carrinho.", 409);
+        }
       }
 
-      // 3. Atualiza Saldos
-      await tx.userItem.update({
-        where: { uuid: debitedUserItemId },
-        data: { balance: { decrement: totalAmountToDecrement } }
-      });
-
+      // 3. Atualiza Saldos (o débito já foi feito de forma condicional no passo 1)
       if (!holdFunds) {
         await tx.correctAccount.update({
           where: { uuid: correctAccountId },
@@ -149,7 +140,7 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
             data: { balance: { increment: netAmountToCreateAsCredit } }
           });
         } else {
-          const settlementDate = calculatePostPaidCycleSettlementDateAsDate(new Date(), data.employer_cutoff_day!);
+          const settlementDate = await postPaidSettlementDate(tx, debitedUserItemId, new Date());
           await tx.partnerCredit.create({
             data: {
               business_account_uuid: partnerBusinessAccountId,

@@ -90,6 +90,8 @@ export class ProcessPaymentByAppUserUsecase {
 
         return { result: repoResult.success, finalBalance: repoResult.finalDebitedUserItemBalance / 100, cashback: repoResult.user_cashback_amount / 100 };
       } catch (err) {
+        // Segundo toque no mesmo pagamento: o primeiro já confirmou, não avisa falha nem fecha a tela.
+        if ((err as any)?.alreadyProcessed) throw err;
         let errorMessage = 'Ocorreu um erro no pagamento.';
         if (err instanceof Error) {
           errorMessage = err.message;
@@ -119,6 +121,7 @@ export class ProcessPaymentByAppUserUsecase {
 
         return { result: repoResult.success, finalBalance: repoResult.finalDebitedUserItemBalance / 100, cashback: repoResult.user_cashback_amount / 100 };
       } catch (err) {
+        if ((err as any)?.alreadyProcessed) throw err;
         // Enviamos a mesma notificação de falha para o fluxo pós-pago
         let errorMessage = 'Ocorreu um erro no pagamento.';
         if (err instanceof Error) {

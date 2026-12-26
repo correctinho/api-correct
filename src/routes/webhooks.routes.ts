@@ -13,7 +13,7 @@ webhooksRoutes.post(['/taximachine', '/webhooks/taximachine'], async (req: Reque
     try {
         const token = req.query.token;
 
-        if (token !== process.env.TAXIMACHINE_WEBHOOK_SECRET) {
+        if (!process.env.TAXIMACHINE_WEBHOOK_SECRET || token !== process.env.TAXIMACHINE_WEBHOOK_SECRET) {
             return res.status(401).json({ error: 'Unauthorized' });
         }
 

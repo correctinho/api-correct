@@ -1,6 +1,7 @@
 import { EcommerceOrderStatus, Prisma } from '@prisma/client';
 import { CustomError } from '../../../../errors/custom.error';
-import { calculatePostPaidCycleSettlementDateAsDate, newDateF } from '../../../../utils/date';
+import { newDateF } from '../../../../utils/date';
+import { postPaidSettlementDate } from '../../../../infra/databases/money-guards';
 
 /**
  * Liquidação dos pedidos com entrega (dinheiro em custódia).
@@ -81,9 +82,8 @@ export async function releaseOrderFunds(tx: Tx, orderUuid: string): Promise<Sett
                 balance: partnerAmount,
                 spent_amount: 0,
                 status: 'PENDING',
-                // Data-base: a compra (não a entrega). O dia de corte do empregador ainda não é informado no checkout
-                // (já era assim antes da custódia), então o ciclo segue sem ele. Ver fase-a2-desenho.md, ponto em aberto 3.
-                availability_date: calculatePostPaidCycleSettlementDateAsDate(order.created_at, undefined as unknown as number),
+                // Data-base: a compra (não a entrega), com o dia de corte e o fuso do empregador do benefício.
+                availability_date: await postPaidSettlementDate(tx, custody.user_item_uuid, order.created_at),
             },
         });
     }

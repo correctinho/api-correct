@@ -13,6 +13,7 @@ import { generateReceiptPDFController } from "../../modules/Payments/Transaction
 import { processPaymentByPartnerController } from "../../modules/Payments/Transactions/useCases/process-payment-by-partner";
 import { sseSubscribe } from "../../infra/sse/sse.config";
 import { createPixChargeController } from "../../modules/Payments/Pix/usecases/create-pix-charge-by-app-user";
+import { ensurePixWebhookSecret } from "../../infra/shared/middlewares/ensurePixWebhookSecret";
 import { processPixWebhook } from "../../modules/Payments/Pix/usecases/process-pix-webhook";
 import { createMockPixChargeController } from "../../infra/providers/PixProvider/implementations/sicredi/tests/index.mock";
 import { activateTokenController } from "../../modules/Payments/OfflineTokens/usecases/activate-tokens-offline";
@@ -88,6 +89,7 @@ transactionsRouter.post('/transaction/pix/charge/app-user/mocked', appUserIsAuth
 })
 transactionsRouter.post(
     "/webhooks/sicredi-pix",
+    ensurePixWebhookSecret,
     async (req, res) => await processPixWebhook.handle(req, res)
 );
 

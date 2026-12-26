@@ -1,4 +1,5 @@
 import { CustomError } from "../errors/custom.error";
+import { toZonedTime } from "date-fns-tz";
 
 // Função auxiliar para formatar componentes de data com dois dígitos
 const formatDateComponent = (component: number): string => {
@@ -130,16 +131,20 @@ export const calculatePrePaidCycleSettlementDateAsDate = (transactionDate: Date)
 
 export const calculatePostPaidCycleSettlementDateAsDate = (
   transactionDate: Date,
-  employerCutoffDay: number // Ex: 19 (O dia que fecha o ciclo do empregador)
+  employerCutoffDay: number, // Ex: 19 (O dia que fecha o ciclo do empregador)
+  timezone?: string // Fuso da empresa (o mesmo usado para fechar a fatura). Sem ele usa o fuso do servidor.
 ): Date => {
-  const settlementDate = new Date(transactionDate.getTime());
+  // O dia da compra é lido no fuso da empresa: às 21h em Campo Grande já é "amanhã" em UTC,
+  // e a compra do dia do corte não pode ir para o ciclo seguinte só por isso.
+  const purchaseLocal = timezone ? toZonedTime(transactionDate, timezone) : transactionDate;
+  const settlementDate = new Date(purchaseLocal.getTime());
 
   // O delay base (ex: 1 mês)
   let monthsToAdd = settlementConfig.delayInMonths;
 
   // A MÁGICA: Se a compra foi feita DEPOIS do dia de corte do empregador, 
   // ela pertence ao próximo ciclo. Logo, empurramos +1 mês para frente!
-  if (transactionDate.getDate() > employerCutoffDay) {
+  if (purchaseLocal.getDate() > employerCutoffDay) {
     monthsToAdd += 1;
   }
 
