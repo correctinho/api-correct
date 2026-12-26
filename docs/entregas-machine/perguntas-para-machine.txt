@@ -1,0 +1,198 @@
+PERGUNTAS PARA A MACHINE DELIVERY (TaxiMachine)
+================================================
+Para que serve: tirar as dúvidas que só a Machine pode responder antes de ligar as entregas em produção (fase D).
+Como usar: copie o texto de "PERGUNTA" e envie ao suporte/central da Machine. O trecho "POR QUE PRECISAMOS" é só para você: explica o que acontece no sistema dependendo da resposta. Anote a resposta em "RESPOSTA".
+Nunca mande senhas, tokens ou chaves por e-mail ou WhatsApp. Se a Machine pedir credenciais, entregue só pelo canal seguro deles.
+
+Prioridade: [1] bloqueia a entrega, sem isso nada funciona. [2] muda o comportamento ou o dinheiro. [3] bom saber.
+
+
+------------------------------------------------------------
+A. ACESSO E AMBIENTE DE TESTE
+------------------------------------------------------------
+
+A1. [1] Ambiente de homologação
+PERGUNTA:
+"Vocês têm um ambiente de homologação (testes), onde as corridas não são reais e não geram cobrança? Qual é o endereço da API de testes e como obtemos usuário e senha para ele, separados dos de produção?"
+POR QUE PRECISAMOS:
+Hoje só testamos com uma Machine simulada por nós. Cada chamada ao ambiente de produção abre uma corrida de verdade, com entregador e cobrança. A documentação cita api-vendas.taximachine.com.br como ambiente de testes, mas ainda não temos acesso. Sem homologação, o primeiro teste real acontece com dinheiro e entregador de verdade.
+RESPOSTA:
+
+A2. [1] Permissões do usuário da API
+PERGUNTA:
+"O usuário de integração que vamos usar precisa de quais permissões? Confirmem que ele tem 'API - Entrega' e 'API - Empresa', e se precisa de mais alguma (cancelar, cadastrar webhook, consultar solicitação, posição do entregador, recibo). Qual é o empresa_id que devemos usar nas chamadas?"
+POR QUE PRECISAMOS:
+Se faltar permissão, a cotação, a abertura da corrida ou o cadastro do webhook falham em produção com erro de acesso. Descobrir isso no primeiro pedido real atrapalha o cliente e a loja.
+RESPOSTA:
+
+A3. [2] Categoria de entregador
+PERGUNTA:
+"A estimativa e a abertura da corrida dependem de categoria (categoria_id). Quais categorias existem para entrega (moto, carro etc.)? Qual devemos usar para entregas de comida/lanche feitas por moto? Podemos deixar a categoria sem informar e a central escolhe?"
+POR QUE PRECISAMOS:
+O valor do frete é calculado por categoria. Hoje o sistema não escolhe categoria. Se a central usar uma categoria padrão que não seja moto, o frete mostrado ao cliente pode ser diferente do cobrado.
+RESPOSTA:
+
+A4. [3] Limites e autenticação
+PERGUNTA:
+"Como é a autenticação da API (usuário e senha em cada chamada, ou token que expira)? Existe limite de chamadas por minuto? Qual o tempo máximo de resposta que devemos esperar antes de considerar que a chamada falhou?"
+POR QUE PRECISAMOS:
+Define quanto tempo o sistema espera a Machine antes de avisar a loja de que não conseguiu chamar o entregador, e evita bloqueio por excesso de chamadas.
+RESPOSTA:
+
+
+------------------------------------------------------------
+B. COTAÇÃO E ABERTURA DA CORRIDA
+------------------------------------------------------------
+
+B1. [1] Formato de "abrir solicitação": partida ou coleta
+PERGUNTA:
+"No endpoint abrirSolicitacao, o ponto de retirada deve ser enviado em 'partida' (com endereco, bairro, cidade, estado, lat, lng), como na documentação atual? Algum campo antigo (coleta, *_coleta) ainda é aceito? Quais campos são obrigatórios na partida, na parada (destino) e no cliente (nome, telefone)?"
+POR QUE PRECISAMOS:
+A documentação e uma versão antiga do nosso código divergiam. Se o formato estiver errado, a corrida não abre e a loja recebe o aviso "Não foi possível chamar o entregador".
+RESPOSTA:
+
+B2. [1] id_externo: evitar corrida duplicada e achar a corrida depois
+PERGUNTA:
+"Enviamos o código do nosso pedido no campo id_externo. (1) Se enviarmos duas vezes o mesmo id_externo, a Machine recusa a segunda ou abre outra corrida? (2) Podemos consultar uma corrida pelo id_externo, mesmo sem saber o id que a Machine gerou? (3) Quais filtros a listagem de solicitações aceita para achar corridas recentes?"
+POR QUE PRECISAMOS:
+Este é o ponto mais importante de segurança do dinheiro. Se a Machine criar a corrida mas a resposta se perder (queda de internet, tempo esgotado), a loja clica de novo em "Chamar entregador" e abrimos uma segunda corrida. Uma delas fica sem acompanhamento: o entregador vai, e o sistema não sabe. Com id_externo único ou consulta por ele, o sistema evita a duplicata ou recupera a corrida perdida.
+RESPOSTA:
+
+B3. [2] Valor estimado x valor cobrado
+PERGUNTA:
+"O valor retornado em estimativa_valor é o valor final cobrado? Pode mudar entre a estimativa e a corrida (espera, desvio de rota, horário de pico, mudança de categoria)? Se mudar, como somos informados, e há como travar o preço da cotação?"
+POR QUE PRECISAMOS:
+O cliente paga o frete que viu na cotação (válida por 15 minutos no nosso sistema), e a empresa de entregas (Muralha) recebe esse valor depois da entrega. Se a Machine cobrar mais do que cotou, a diferença sai do nosso bolso. Se cobrar menos, precisamos saber se a sobra volta ao cliente.
+RESPOSTA:
+
+B4. [2] Como a Machine cobra pela corrida (forma_pagamento)
+PERGUNTA:
+"Hoje abrimos a corrida com forma_pagamento 'F' (faturado). Como funciona o faturamento: quem recebe a cobrança (a Correct, a Muralha ou outra empresa), com que periodicidade (diária, semanal, mensal), por qual meio (boleto, Pix, nota), e há contrato ou cadastro de empresa pendente para liberar o 'faturado'?"
+POR QUE PRECISAMOS:
+Define quem deve dinheiro para a Machine e quando. O cliente paga o frete no app, ele fica em custódia e, quando a entrega termina, repassamos à Muralha. Precisamos ter certeza de que a conta fecha e de quem paga a fatura da Machine.
+RESPOSTA:
+
+B5. [2] Área de atendimento e horário
+PERGUNTA:
+"Qual é a área de cobertura e o horário de funcionamento da central? O que a API devolve quando o endereço está fora da área ou fora do horário (código de erro e mensagem)? Existe distância máxima?"
+POR QUE PRECISAMOS:
+O cliente só deve ver a opção de entrega se ela for possível. Precisamos tratar esses erros e mostrar uma mensagem clara em vez de falha genérica.
+RESPOSTA:
+
+B6. [3] Código de confirmação de entrega e rastreio
+PERGUNTA:
+"Podemos ativar o código de confirmação de entrega (1 a 9999) e receber o código na resposta da API para mostrar ao cliente? E o link de rastreio (obterLinkRastreio) pode ser aberto pelo cliente sem login?"
+POR QUE PRECISAMOS:
+Dá segurança (só quem tem o código recebe o pedido) e permite mostrar ao cliente onde está o entregador. Hoje não usamos, mas é a evolução natural da tela "Meus pedidos".
+RESPOSTA:
+
+
+------------------------------------------------------------
+C. CANCELAMENTO
+------------------------------------------------------------
+
+C1. [1] Lista de motivos de cancelamento (motivo_id)
+PERGUNTA:
+"O endpoint cancelar exige motivo_id. Nos enviem a lista completa de motivos de cancelamento (número e descrição). Qual número devemos usar quando a loja cancela, quando ninguém aceita a corrida e quando houve falha do nosso lado? Podemos usar sempre um motivo genérico?"
+POR QUE PRECISAMOS:
+Sem esse número o sistema não consegue cancelar uma corrida na Machine (ele responde "Motivo do cancelamento não encontrado"), e hoje nem abrimos a corrida sem ele configurado. O único número que aparece na documentação é o 7, em um exemplo, sem explicação, e não vamos usar sem confirmação.
+RESPOSTA:
+
+C2. [2] Cancelar depois que um entregador aceitou
+PERGUNTA:
+"Se cancelarmos a corrida depois que um entregador aceitou, ou com ele a caminho da loja, existe taxa de cancelamento? Quem paga (solicitante ou central)? Em quais status o cancelamento é permitido e em quais a API recusa?"
+POR QUE PRECISAMOS:
+Nosso fluxo devolve todo o dinheiro ao cliente quando o pedido é cancelado. Se a Machine cobrar taxa de cancelamento, o prejuízo é nosso, e talvez devamos bloquear o cancelamento depois do aceite.
+RESPOSTA:
+
+C3. [2] Corrida que ninguém aceita
+PERGUNTA:
+"Quando nenhum entregador aceita a corrida, ela expira sozinha ou fica aberta até cancelarmos? Em quanto tempo vira o status 'não atendida' (N)? O webhook avisa quando isso acontece?"
+POR QUE PRECISAMOS:
+Cancelamos e devolvemos o dinheiro ao cliente se ninguém aceitar em 20 minutos. Se a Machine já encerra antes e avisa por webhook, podemos agir mais rápido. Se não encerra, nosso cancelamento é o que evita corrida pendurada.
+RESPOSTA:
+
+
+------------------------------------------------------------
+D. WEBHOOK (AVISOS AUTOMÁTICOS DA MACHINE PARA O NOSSO SISTEMA)
+------------------------------------------------------------
+
+D1. [1] Como validar a assinatura (Signature-V2)
+PERGUNTA:
+"A documentação do webhook cita o cabeçalho Signature-V2 (HMAC-SHA-512 dos dados enviados com a chave da API). Queremos confirmar o cálculo exato: (1) a chave usada é a mesma API key que enviamos no cabeçalho 'api-key' das requisições (a da conta da Muralha), ou existe um segredo separado do webhook? (2) O que entra no cálculo: o corpo bruto da requisição, tal como recebido (byte a byte), ou campos específicos? (3) O resultado vem em hexadecimal ou base64, em minúsculas ou maiúsculas? (4) Podem nos mandar um exemplo completo (corpo, chave de teste e assinatura esperada) para conferirmos nosso cálculo?"
+POR QUE PRECISAMOS:
+O endereço do webhook é público. Sem validar a assinatura, qualquer pessoa que descubra o endereço poderia mandar um aviso falso de "entrega finalizada" e fazer o sistema liberar o dinheiro da custódia para a loja e a Muralha sem a entrega ter acontecido. Hoje protegemos só por um token na URL.
+O que já sabemos: a documentação diz "chave da API" e a API usa a chave no cabeçalho "api-key" (junto com login e senha de um usuário da central/empresa). Tudo indica que é a mesma chave da conta da Muralha, que já vai estar no .env de produção (TAXIMACHINE_API_KEY). Falta só confirmar isso e o que entra no cálculo (corpo bruto ou campos), que a documentação não explica.
+RESPOSTA:
+
+D2. [1] Cadastro do webhook
+PERGUNTA:
+"Para cadastrar o webhook (cadastrarWebhook): devemos usar tipo 'status' (e 'posicao' se quisermos a localização do entregador)? Qual 'responsabilidade' escolher (solicitante ou corrida)? Podemos incluir um token na query da URL cadastrada? Existe um painel para ver e testar o webhook, e para reenviar eventos?"
+POR QUE PRECISAMOS:
+Sem o webhook cadastrado corretamente, o sistema não fica sabendo que o entregador aceitou, retirou ou entregou, e o pedido nunca avança nem libera o dinheiro.
+RESPOSTA:
+
+D3. [1] Lista completa de status
+PERGUNTA:
+"Nos enviem a tabela completa de status_code do webhook e de status da solicitação, com o significado de cada um e a ordem normal (A aceita, E em andamento, S em espera, AP chegou ao local, ER parada entregue, F finalizada, C cancelada, N não atendida, L, R, U etc.). Qual status significa com certeza 'entregue ao cliente'?"
+POR QUE PRECISAMOS:
+O dinheiro só é liberado para a loja, a plataforma e a Muralha quando a entrega é dada como finalizada. Um status interpretado errado libera cedo demais ou nunca libera.
+RESPOSTA:
+
+D4. [2] Reenvio, ordem e repetição de avisos
+PERGUNTA:
+"Se nosso servidor estiver fora do ar ou responder com erro, a Machine reenvia o aviso? Quantas vezes e por quanto tempo? Que código HTTP devemos responder para considerar entregue? Os avisos chegam sempre em ordem? O event_id é único e repetido em reenvios?"
+POR QUE PRECISAMOS:
+Usamos o event_id para ignorar avisos repetidos. Se a Machine não reenviar e ficarmos fora do ar na hora da entrega, o pedido fica preso em andamento e precisaremos de uma rotina de conferência por consulta.
+RESPOSTA:
+
+D5. [3] Endereços de origem dos avisos
+PERGUNTA:
+"Os webhooks saem de quais endereços IP? Podemos liberar apenas esses no nosso servidor?"
+POR QUE PRECISAMOS:
+Camada extra de segurança, além da assinatura.
+RESPOSTA:
+
+
+------------------------------------------------------------
+E. OPERAÇÃO E SUPORTE
+------------------------------------------------------------
+
+E1. [2] Suporte técnico
+PERGUNTA:
+"Qual é o canal e o horário de suporte técnico para incidentes de integração (WhatsApp, e-mail, telefone), e o prazo de resposta? Há página de status ou aviso de manutenções?"
+POR QUE PRECISAMOS:
+Se a API cair com pedidos em andamento, precisamos de um contato rápido para saber o que aconteceu com as corridas abertas.
+RESPOSTA:
+
+E2. [3] Recibo e detalhes da corrida
+PERGUNTA:
+"As rotas de recibo e de detalhes da solicitação trazem o valor final cobrado, o nome e o telefone do entregador e o horário de cada etapa? Podemos consultá-las depois da entrega para conferir a fatura?"
+POR QUE PRECISAMOS:
+Serve para conferir a cobrança da Machine contra o frete que repassamos e para mostrar ao cliente quem fez a entrega.
+RESPOSTA:
+
+
+------------------------------------------------------------
+F. PERGUNTAS PARA A MURALHA (a empresa de entregas que usa a Machine)
+------------------------------------------------------------
+
+F1. [2] Combinado financeiro
+PERGUNTA:
+"Confirmando o combinado: o cliente paga o frete junto com a compra, e a Correct repassa o frete à Muralha depois que a entrega é finalizada. Qual é a forma de recebimento (conta no próprio sistema Correct), a frequência de saque e quem emite a fatura contra a Machine (a Correct ou a Muralha)? E se a Machine cobrar um valor diferente do frete cobrado do cliente, quem absorve a diferença?"
+POR QUE PRECISAMOS:
+Fecha a conta de ponta a ponta: o dinheiro do frete entra, sai para a Muralha e a Machine cobra de alguém. Sem esse acordo escrito, diferenças de valor viram discussão depois.
+RESPOSTA:
+
+F2. [3] Atendimento ao cliente final
+PERGUNTA:
+"Quando o cliente reclamar de uma entrega (atraso, pedido não chegou), quem atende primeiro: a Correct, a Muralha ou a central da Machine? Qual o telefone de contato para repassarmos?"
+POR QUE PRECISAMOS:
+Evita o cliente ficar sem resposta e define o que aparece na tela "Meus pedidos".
+RESPOSTA:
+
+
+------------------------------------------------------------
+RESUMO: O QUE BLOQUEIA O INÍCIO (prioridade [1])
+------------------------------------------------------------
+A1 homologação | A2 permissões | B1 formato da abertura | B2 id_externo | C1 motivo_id | D1 assinatura do webhook | D2 cadastro do webhook | D3 tabela de status
