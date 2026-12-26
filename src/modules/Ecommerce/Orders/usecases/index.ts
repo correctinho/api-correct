@@ -4,6 +4,7 @@ import { CompanyAddressPrismaRepository } from '../../../Company/CompanyAddress/
 import { PartnerConfigPrismaRepository } from '../../../Company/PartnerConfig/repositories/implementations/prisma/partner-config-prisma.repository';
 import { EcommerceOrderPrismaRepository } from '../repositories/ecommerce-order-prisma.repository';
 import { ConfirmOrderUseCase } from './confirm-order.usecase';
+import { CallCourierUseCase } from './call-courier.usecase';
 import { OrderActionsController } from './order-actions.controller';
 import { RejectOrderUseCase } from './reject-order.usecase';
 import { ListBusinessOrdersUseCase, ListUserOrdersUseCase } from './list-orders.usecase';
@@ -11,7 +12,8 @@ import { ListBusinessOrdersUseCase, ListUserOrdersUseCase } from './list-orders.
 const orderRepository = new EcommerceOrderPrismaRepository();
 const deliveryProvider = new DeliveryProviderSelector();
 
-const confirmOrderUseCase = new ConfirmOrderUseCase(
+const confirmOrderUseCase = new ConfirmOrderUseCase(orderRepository);
+const callCourierUseCase = new CallCourierUseCase(
     orderRepository,
     new PartnerConfigPrismaRepository(),
     new CompanyAddressPrismaRepository(),
@@ -21,6 +23,6 @@ const confirmOrderUseCase = new ConfirmOrderUseCase(
 const rejectOrderUseCase = new RejectOrderUseCase(orderRepository);
 
 export const orderActionsController = new OrderActionsController(
-    confirmOrderUseCase, rejectOrderUseCase, new ListBusinessOrdersUseCase(orderRepository), new ListUserOrdersUseCase(orderRepository),
+    confirmOrderUseCase, rejectOrderUseCase, callCourierUseCase, new ListBusinessOrdersUseCase(orderRepository), new ListUserOrdersUseCase(orderRepository),
 );
 export { orderRepository, deliveryProvider };

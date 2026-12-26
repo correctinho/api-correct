@@ -19,6 +19,11 @@ const secondsRemaining = (o: OrderListItem, now: Date) =>
         ? Math.max(0, Math.floor((o.confirmation_deadline.getTime() - now.getTime()) / 1000))
         : null;
 
+const preparationSecondsRemaining = (o: OrderListItem, now: Date) =>
+    o.status === 'PREPARING' && !o.courier_called_at && o.preparation_deadline
+        ? Math.max(0, Math.floor((o.preparation_deadline.getTime() - now.getTime()) / 1000))
+        : null;
+
 const addressLine = (a: NonNullable<OrderListItem['destination']>) =>
     [[a.line1, a.line2].filter(Boolean).join(', '), a.neighborhood, [a.city, a.state].filter(Boolean).join('/')].filter(Boolean).join(' - ');
 
@@ -37,6 +42,8 @@ export class ListBusinessOrdersUseCase {
                     uuid: o.uuid, status: o.status, created_at: o.created_at,
                     confirmation_deadline: o.confirmation_deadline, seconds_remaining: secondsRemaining(o, now),
                     cancel_reason: o.cancel_reason,
+                    preparation_deadline: o.preparation_deadline, preparation_seconds_remaining: preparationSecondsRemaining(o, now),
+                    courier_called: !!o.courier_called_at,
                     customer_name: o.customer_name,
                     customer_phone: confirmed ? o.customer_phone : null,
                     items: o.items, items_total_cents: o.items_total_cents, freight_cents: o.freight_cents,
@@ -65,6 +72,8 @@ export class ListUserOrdersUseCase {
                 uuid: o.uuid, status: o.status, store_name: o.store_name, created_at: o.created_at,
                 confirmation_deadline: o.confirmation_deadline, seconds_remaining: secondsRemaining(o, now),
                 cancel_reason: o.cancel_reason,
+                preparation_deadline: o.preparation_deadline, preparation_seconds_remaining: preparationSecondsRemaining(o, now),
+                courier_called: !!o.courier_called_at,
                 items: o.items, items_total_cents: o.items_total_cents, freight_cents: o.freight_cents,
                 total_cents: o.items_total_cents + o.freight_cents,
                 delivery_status: o.delivery_status,

@@ -63,6 +63,13 @@ Só quando a fase B (tela Pedidos), a fase C (Mega App) e a Machine estiverem pr
 - Hoje a retirada na loja não passa por esse endpoint (o pagamento é no balcão) e a entrega está desligada em produção, então o risco é baixo. Mesmo assim: publicar **o Mega App junto ou antes** da API, e só depois ligar `DELIVERY_ENABLED=true`.
 - Quem nunca criou o PIN vê "Você ainda não criou o seu PIN de transação": o app já obriga a criar o PIN no login.
 
+## Fase C2 (loja aceita e depois chama o entregador)
+- **Nova migration** `order_courier_call` (colunas `preparation_deadline` e `courier_called_at` em `ecommerce_orders`): aplicar com `npx prisma migrate deploy` **antes** de publicar a API. É a 6ª migration das entregas. Ela só acrescenta colunas e marca como "entregador chamado" os pedidos que já tinham corrida.
+- Commitar o submódulo `prisma/` primeiro e depois o commit da API com o ponteiro atualizado.
+- Variável nova (opcional): `ECOMMERCE_PREPARATION_MINUTES` (padrão 60) = tempo que a loja tem, depois de aceitar, para chamar o entregador. Passou, o pedido é cancelado e o valor devolvido.
+- Nova rota `POST /ecommerce/orders/:uuid/call-courier` (papel `sales`). A rota `/confirm` agora só **aceita** o pedido (não abre mais a corrida) e devolve `preparation_deadline`.
+- Publicar o **portal do parceiro** junto com a API: o botão "Chamar entregador" só existe na tela nova.
+
 ## Se algo der errado
 - Voltar o **código** (reverter o deploy na Vercel) é seguro: as migrations só acrescentam e o código antigo as ignora.
 - Não apagar colunas/tabelas novas. Voltar o **banco** só pelo backup do passo 0, e só em último caso.

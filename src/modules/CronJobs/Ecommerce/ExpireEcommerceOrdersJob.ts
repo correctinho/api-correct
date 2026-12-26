@@ -5,6 +5,7 @@ import { OrderNotifier } from '../../Ecommerce/Orders/services/order-notifier';
 
 export interface ExpireEcommerceOrdersResult {
     expiredStoreTimeout: number;
+    expiredPreparation: number;
     refundedNoDriver: number;
     failures: number;
     remindersSent: number;
@@ -14,9 +15,10 @@ export interface ExpireEcommerceOrdersResult {
 /**
  * Roda a cada minuto (cron-job.org chama POST /cron/ecommerce/expire-orders).
  * 1. Pedido que a loja não confirmou no prazo: estorno total (STORE_TIMEOUT).
- * 2. Pedido confirmado cuja corrida ninguém aceitou no prazo: cancela a corrida na Machine e estorna (NO_DRIVER_ACCEPTED).
- * 3. Lembrete à loja quando faltam poucos minutos do prazo (uma vez por pedido).
- * 4. Alerta interno de pedido confirmado que continua sem id de corrida (uma vez por pedido).
+ * 2. Pedido aceito cuja loja não chamou o entregador no prazo do preparo: estorno total (PREPARATION_TIMEOUT).
+ * 3. Entregador chamado e corrida que ninguém aceitou no prazo: cancela a corrida na Machine e estorna (NO_DRIVER_ACCEPTED).
+ * 4. Lembrete à loja quando faltam poucos minutos do prazo (uma vez por pedido).
+ * 5. Alerta interno de entregador chamado que continua sem id de corrida (uma vez por pedido).
  * Seguro para rodar em paralelo e repetido: o estorno é idempotente e os avisos são marcados no pedido.
  */
 export class ExpireEcommerceOrdersJob implements ICronJob {
@@ -30,7 +32,7 @@ export class ExpireEcommerceOrdersJob implements ICronJob {
     ) {}
 
     async execute(): Promise<ExpireEcommerceOrdersResult> {
-        const result: ExpireEcommerceOrdersResult = { expiredStoreTimeout: 0, refundedNoDriver: 0, failures: 0, remindersSent: 0, stuckWithoutDeliveryId: 0 };
+        const result: ExpireEcommerceOrdersResult = { expiredStoreTimeout: 0, expiredPreparation: 0, refundedNoDriver: 0, failures: 0, remindersSent: 0, stuckWithoutDeliveryId: 0 };
         const now = new Date();
 
         for (const uuid of await this.orderRepository.findExpiredAwaitingConfirmation(now)) {
@@ -39,6 +41,16 @@ export class ExpireEcommerceOrdersJob implements ICronJob {
             } catch (err: any) {
                 result.failures++;
                 console.error(`[${this.name}] Falha ao estornar o pedido ${uuid} (prazo da loja):`, err?.message);
+            }
+        }
+
+        for (const uuid of await this.orderRepository.findExpiredPreparation(now)) {
+            try {
+                // Só estorna se o entregador ainda não foi chamado (a checagem vai junto com o estorno, na mesma transação)
+                if ((await this.orderRepository.refundBeforeCourier(uuid, 'PREPARATION_TIMEOUT')) === 'DONE') result.expiredPreparation++;
+            } catch (err: any) {
+                result.failures++;
+                console.error(`[${this.name}] Falha ao estornar o pedido ${uuid} (prazo do preparo):`, err?.message);
             }
         }
 
@@ -65,12 +77,12 @@ export class ExpireEcommerceOrdersJob implements ICronJob {
         // Alerta interno: corrida aberta e id não gravado (o cron não consegue acompanhar esse pedido)
         const stuckCutoff = new Date(now.getTime() - 5 * 60 * 1000);
         for (const stuck of await this.orderRepository.claimStuckWithoutDeliveryId(stuckCutoff)) {
-            console.error(`[${this.name}] ALERTA: pedido ${stuck.uuid} confirmado há mais de 5 min sem id de corrida.`);
-            await this.orderNotifier.notifyStuckWithoutDeliveryId(stuck.uuid, stuck.confirmed_at);
+            console.error(`[${this.name}] ALERTA: pedido ${stuck.uuid} com entregador chamado há mais de 5 min sem id de corrida.`);
+            await this.orderNotifier.notifyStuckWithoutDeliveryId(stuck.uuid, stuck.courier_called_at);
             result.stuckWithoutDeliveryId++;
         }
 
-        console.log(`[${this.name}] prazo da loja: ${result.expiredStoreTimeout}; sem entregador: ${result.refundedNoDriver}; lembretes: ${result.remindersSent}; presos sem id: ${result.stuckWithoutDeliveryId}; falhas: ${result.failures}`);
+        console.log(`[${this.name}] prazo da loja: ${result.expiredStoreTimeout}; prazo do preparo: ${result.expiredPreparation}; sem entregador: ${result.refundedNoDriver}; lembretes: ${result.remindersSent}; presos sem id: ${result.stuckWithoutDeliveryId}; falhas: ${result.failures}`);
         return result;
     }
 }

@@ -1,3 +1,4 @@
+import { EcommerceOrderPrismaRepository } from '../../../modules/Ecommerce/Orders/repositories/ecommerce-order-prisma.repository';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidV4 } from 'uuid';
@@ -69,6 +70,8 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
     };
     const confirmar = (orderId: string, token = storeToken) =>
         request(app).post(`/ecommerce/orders/${orderId}/confirm`).set('Authorization', `Bearer ${token}`);
+    const chamar = (orderId: string, token = storeToken) =>
+        request(app).post(`/ecommerce/orders/${orderId}/call-courier`).set('Authorization', `Bearer ${token}`);
     const recusar = (orderId: string, token = storeToken) =>
         request(app).post(`/ecommerce/orders/${orderId}/reject`).set('Authorization', `Bearer ${token}`);
     const webhook = (requestId: string, code: string, minute: number) =>
@@ -78,6 +81,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
     const comprarEConfirmar = async () => {
         const orderId = await comprar();
         expect(status(await confirmar(orderId))).toEqual({ status: 200, body: undefined });
+        expect(status(await chamar(orderId))).toEqual({ status: 200, body: undefined });
         return { orderId, externalId: (await order(orderId))!.Delivery!.external_delivery_id! };
     };
 
@@ -218,19 +222,50 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         expect(FakeDeliveryProvider.createCalls).toHaveLength(0);
     });
 
-    it('loja confirma: a corrida é aberta uma vez, o id fica no pedido, e confirmar de novo dá 409', async () => {
+    it('loja aceita o pedido: vai para preparo com prazo, o entregador NÃO é chamado, e aceitar de novo dá 409', async () => {
         const orderId = await comprar();
         const res = await confirmar(orderId);
         expect(status(res)).toEqual({ status: 200, body: undefined });
+        expect(res.body.status).toBe('PREPARING');
 
         const o = (await order(orderId))!;
         expect(o.status).toBe('PREPARING');
         expect(o.confirmed_at).not.toBeNull();
+        expect(o.courier_called_at).toBeNull();
+        expect(o.Delivery!.external_delivery_id).toBeNull();
+        expect(o.preparation_deadline!.getTime()).toBeGreaterThan(Date.now() + 55 * 60 * 1000);
+        expect(FakeDeliveryProvider.createCalls).toHaveLength(0);
+        expect(o.Custody!.status).toBe('HELD');
+
+        expect(status(await confirmar(orderId))).toMatchObject({ status: 409 });
+    });
+
+    it('loja chama o entregador: a corrida é aberta uma vez, o id fica no pedido, e chamar de novo dá 409', async () => {
+        const orderId = await comprar();
+        expect(status(await chamar(orderId))).toMatchObject({ status: 409 }); // ainda não aceitou
+        expect(FakeDeliveryProvider.createCalls).toHaveLength(0);
+
+        await confirmar(orderId);
+        expect(status(await chamar(orderId, strangerStoreToken))).toMatchObject({ status: 404 });
+        const res = await chamar(orderId);
+        expect(status(res)).toEqual({ status: 200, body: undefined });
+
+        const o = (await order(orderId))!;
+        expect(o.status).toBe('PREPARING');
+        expect(o.courier_called_at).not.toBeNull();
         expect(o.Delivery!.external_delivery_id).toBe(res.body.external_delivery_id);
         expect(FakeDeliveryProvider.createCalls).toHaveLength(1);
         expect(FakeDeliveryProvider.createCalls[0].destination).toMatchObject({ name: 'Cliente Entrega', phone: '67999990000', address: 'Rua Cliente, 55' });
 
-        expect(status(await confirmar(orderId))).toMatchObject({ status: 409 });
+        expect(status(await chamar(orderId))).toMatchObject({ status: 409 });
+        expect(FakeDeliveryProvider.createCalls).toHaveLength(1);
+    });
+
+    it('dois cliques simultâneos em "Chamar entregador" abrem uma única corrida', async () => {
+        const orderId = await comprar();
+        await confirmar(orderId);
+        const results = await Promise.all([chamar(orderId), chamar(orderId), chamar(orderId)]);
+        expect(results.filter((r) => r.status === 200)).toHaveLength(1);
         expect(FakeDeliveryProvider.createCalls).toHaveLength(1);
     });
 
@@ -331,18 +366,20 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         expect(FakeDeliveryProvider.createCalls).toHaveLength(0);
     });
 
-    it('Machine fora do ar ao confirmar: 502, o pedido volta a aguardar e a loja pode tentar de novo', async () => {
+    it('Machine fora do ar ao chamar o entregador: 502, o pedido segue em preparo e a loja pode tentar de novo', async () => {
         const orderId = await comprar();
+        await confirmar(orderId);
         FakeDeliveryProvider.failCreate = true;
-        expect(status(await confirmar(orderId))).toMatchObject({ status: 502 });
+        expect(status(await chamar(orderId))).toMatchObject({ status: 502 });
         const o = (await order(orderId))!;
-        expect(o.status).toBe('AWAITING_STORE_CONFIRMATION');
+        expect(o.status).toBe('PREPARING');
+        expect(o.courier_called_at).toBeNull();
         expect(o.Custody!.status).toBe('HELD');
         expect(o.Delivery!.external_delivery_id).toBeNull();
 
         FakeDeliveryProvider.failCreate = false;
-        expect(status(await confirmar(orderId))).toEqual({ status: 200, body: undefined });
-        expect((await order(orderId))!.status).toBe('PREPARING');
+        expect(status(await chamar(orderId))).toEqual({ status: 200, body: undefined });
+        expect((await order(orderId))!.courier_called_at).not.toBeNull();
     });
 
     it('cron: pedido que a loja não confirmou no prazo é estornado', async () => {
@@ -368,7 +405,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
     it('cron: corrida que ninguém aceitou no prazo é cancelada na Machine e estornada; se a Machine recusar o cancelamento, não estorna', async () => {
         const { orderId, externalId } = await comprarEConfirmar();
         const userBefore = (await wallet(ids.benefitWallet))!.balance;
-        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { confirmed_at: new Date(Date.now() - 60 * 60 * 1000) } });
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { courier_called_at: new Date(Date.now() - 60 * 60 * 1000) } });
 
         FakeDeliveryProvider.failCancel = true;
         await cron();
@@ -385,7 +422,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
     it('cron: corrida já aceita por um entregador não é cancelada nem estornada', async () => {
         const { orderId, externalId } = await comprarEConfirmar();
         await webhook(externalId, 'A', 1);
-        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { confirmed_at: new Date(Date.now() - 60 * 60 * 1000) } });
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { courier_called_at: new Date(Date.now() - 60 * 60 * 1000) } });
         await cron();
         expect(FakeDeliveryProvider.cancelCalls).not.toContain(externalId);
         expect((await order(orderId))!.status).toBe('PREPARING');
@@ -470,6 +507,8 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
         const after = (await list()).body.data.find((o: any) => o.uuid === orderId);
         expect(after.status).toBe('PREPARING');
         expect(after.seconds_remaining).toBeNull();
+        expect(after.preparation_seconds_remaining).toBeGreaterThan(0);
+        expect(after.courier_called).toBe(false);
         expect(after.destination.address).toBeTruthy();
     });
 
@@ -506,7 +545,7 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
     it('cron: pedido confirmado que ficou sem id de corrida gera um alerta interno, uma única vez', async () => {
         const { orderId } = await comprarEConfirmar();
         await prismaClient.delivery.update({ where: { ecommerce_order_uuid: orderId }, data: { external_delivery_id: null } });
-        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { confirmed_at: new Date(Date.now() - 10 * 60 * 1000) } });
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { courier_called_at: new Date(Date.now() - 10 * 60 * 1000) } });
         FakeMailProvider.reset();
 
         expect((await cron()).body.result.stuckWithoutDeliveryId).toBeGreaterThanOrEqual(1);
@@ -612,5 +651,58 @@ describe('E2E - Pedido com entrega (custódia, confirmação da loja, liberaçã
                 .send({ cart_uuid: cartId, payment_method_uuid: ids.benefitWallet, incoming_pin: '1234' });
             expect(res.status).toBe(409);
         } finally { delete process.env.FREIGHT_QUOTE_TTL_MINUTES; }
+    });
+
+    it('a reserva da chamada do entregador é atômica: duas reservas ao mesmo tempo, só uma vale', async () => {
+        const orderId = await comprar();
+        await confirmar(orderId);
+        const repo = new EcommerceOrderPrismaRepository();
+        const now = new Date();
+        const r = await Promise.all([repo.claimCourierCall(orderId, now), repo.claimCourierCall(orderId, now), repo.claimCourierCall(orderId, now)]);
+        expect(r.filter(Boolean)).toHaveLength(1);
+    });
+
+    it('prazo do preparo vencido: o cron cancela e devolve tudo, e a loja não consegue mais chamar o entregador', async () => {
+        const orderId = await comprar();
+        await confirmar(orderId);
+        const userBefore = (await wallet(ids.benefitWallet))!.balance;
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { preparation_deadline: new Date(Date.now() - 60 * 1000) } });
+
+        expect((await cron()).body.result.expiredPreparation).toBeGreaterThanOrEqual(1);
+        expect(await order(orderId)).toMatchObject({ status: 'CANCELED', cancel_reason: 'PREPARATION_TIMEOUT' });
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore + TOTAL);
+        expect(status(await chamar(orderId))).toMatchObject({ status: 409 });
+        expect(FakeDeliveryProvider.createCalls).toHaveLength(0);
+    });
+
+    it('chamar o entregador depois do prazo do preparo: recusado na hora, pedido cancelado e valor devolvido', async () => {
+        const orderId = await comprar();
+        await confirmar(orderId);
+        const userBefore = (await wallet(ids.benefitWallet))!.balance;
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { preparation_deadline: new Date(Date.now() - 1000) } });
+        expect(status(await chamar(orderId))).toMatchObject({ status: 409 });
+        expect(await order(orderId)).toMatchObject({ status: 'CANCELED', cancel_reason: 'PREPARATION_TIMEOUT' });
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore + TOTAL);
+        expect(FakeDeliveryProvider.createCalls).toHaveLength(0);
+    });
+
+    it('cron: pedido com entregador já chamado não é cancelado pelo prazo do preparo', async () => {
+        const { orderId } = await comprarEConfirmar();
+        await prismaClient.ecommerceOrder.update({ where: { uuid: orderId }, data: { preparation_deadline: new Date(Date.now() - 60 * 1000) } });
+        await cron();
+        expect((await order(orderId))!.status).toBe('PREPARING');
+    });
+
+    it('loja cancela durante o preparo (antes de chamar o entregador): estorno total; depois de chamar, 409', async () => {
+        const orderId = await comprar();
+        await confirmar(orderId);
+        const userBefore = (await wallet(ids.benefitWallet))!.balance;
+        expect(status(await recusar(orderId))).toEqual({ status: 200, body: undefined });
+        expect(await order(orderId)).toMatchObject({ status: 'CANCELED', cancel_reason: 'STORE_REJECTED' });
+        expect((await wallet(ids.benefitWallet))!.balance).toBe(userBefore + TOTAL);
+
+        const { orderId: chamado } = await comprarEConfirmar();
+        expect(status(await recusar(chamado))).toMatchObject({ status: 409 });
+        expect((await order(chamado))!.status).toBe('PREPARING');
     });
 });

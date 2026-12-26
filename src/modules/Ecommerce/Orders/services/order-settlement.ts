@@ -16,6 +16,7 @@ import { calculatePostPaidCycleSettlementDateAsDate, newDateF } from '../../../.
 export type CancelReason =
     | 'STORE_REJECTED'
     | 'STORE_TIMEOUT'
+    | 'PREPARATION_TIMEOUT'
     | 'DELIVERY_CANCELLED'
     | 'NO_DRIVER_ACCEPTED'
     | 'DISPATCH_FAILED';
@@ -136,6 +137,8 @@ export async function refundOrder(
     orderUuid: string,
     reason: CancelReason,
     onlyIfStatusIn?: EcommerceOrderStatus[],
+    /** Condição extra conferida junto com o status (ex.: o entregador ainda não foi chamado). */
+    extraWhere?: Prisma.EcommerceOrderWhereInput,
 ): Promise<SettlementResult> {
     const claim = await claimCustody(tx, orderUuid, 'REFUNDED');
     if (claim.result !== 'DONE') return claim.result;
@@ -144,7 +147,7 @@ export async function refundOrder(
     // Trava a linha do pedido e confere o status que o chamador viu. Se a loja confirmou no meio do caminho
     // (ou o contrário), o estorno é desfeito por inteiro.
     if (onlyIfStatusIn) {
-        const guard = await tx.ecommerceOrder.updateMany({ where: { uuid: orderUuid, status: { in: onlyIfStatusIn } }, data: { status: 'CANCELED' } });
+        const guard = await tx.ecommerceOrder.updateMany({ where: { uuid: orderUuid, status: { in: onlyIfStatusIn }, ...(extraWhere ?? {}) }, data: { status: 'CANCELED' } });
         if (guard.count === 0) throw new OrderStatusChangedError();
     }
 
