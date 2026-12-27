@@ -34,6 +34,8 @@ export interface IAppUserItemRepository extends RepositoryInterface<AppUserItemE
   findSpecificUserItem(userInfoId: string, itemId: string, businessInfoId: string | null): Promise<AppUserItemEntity | null>;
   upsert(entity: AppUserItemEntity): Promise<void>;
   updateStatusBulk(uuids: Uuid[], newStatus: string): Promise<void>;
+  // Grava só status, datas e motivos de bloqueio/cancelamento. Nunca mexe no saldo (um pagamento simultâneo não pode ser desfeito).
+  updateStatusFields(entity: AppUserItemEntity): Promise<void>;
   activateManyByBusinessAndItem(
     business_info_uuid: string,
     item_uuid: string,

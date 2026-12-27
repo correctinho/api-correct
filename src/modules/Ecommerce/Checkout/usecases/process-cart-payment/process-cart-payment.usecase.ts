@@ -1,3 +1,4 @@
+import { canUserItemSpend } from '../../../../../infra/databases/money-guards';
 import { pinAttemptGuard, remainingAttemptsText } from "../../../../../infra/security/pin-attempt-guard";
 import { freightQuoteTtlMinutes } from "../../../Carts/services/freight-quote-ttl";
 import { TransactionStatus } from "@prisma/client";
@@ -64,7 +65,7 @@ export class ProcessCartPaymentUseCase {
     if (userItem.user_info_uuid.uuid !== appUserInfoID) {
       throw new CustomError("O meio de pagamento não pertence a este usuário.", 403);
     }
-    if (userItem.status === "inactive" || userItem.status === "blocked") {
+    if (!canUserItemSpend(userItem.status)) {
       throw new CustomError("O meio de pagamento selecionado está inativo ou bloqueado.", 403);
     }
 

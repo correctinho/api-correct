@@ -1,3 +1,4 @@
+import { debitUserItemGuarded } from '../../../../../infra/databases/money-guards';
 import { PrismaClient, SubscriptionStatus, UserItemEventType, UserItemStatus } from "@prisma/client";
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
 import { SubscriptionEntity } from "../../entities/subscription.entity";
@@ -375,31 +376,38 @@ export class SubscriptionPrismaRepository implements ISubscriptionRepository {
             // PASSO A: DÉBITO COM REGISTRO DE HISTÓRICO
             // ==================================================================================
 
-            // A.1. Buscar saldo atual (Leitura com trava implícita pela transação)
+            // A.1. Débito atômico no banco: só debita se o saldo ainda cobrir o valor.
+            // O UPDATE condicional trava a linha da carteira, então dois toques simultâneos
+            // passam um de cada vez e nunca debitam além do saldo.
             const sourceItem = await tx.userItem.findUnique({
-                where: { uuid: hubAccountUuid.uuid }
+                where: { uuid: hubAccountUuid.uuid },
+                select: { uuid: true }
             });
-
             if (!sourceItem) {
                 throw new CustomError("Conta de origem não encontrada.", 404);
             }
 
-            // A.2. Validação de Saldo (Dupla checagem dentro da tx)
-            if (sourceItem.balance < priceInCents) {
-                throw new CustomError(`Saldo insuficiente no momento da transação.`, 409);
-            }
+            const balanceAfter = await debitUserItemGuarded(
+                tx,
+                hubAccountUuid.uuid,
+                priceInCents,
+                'Saldo insuficiente no momento da transação.'
+            );
+            const balanceBefore = balanceAfter + priceInCents;
 
-            const balanceBefore = sourceItem.balance;
-            const balanceAfter = sourceItem.balance - priceInCents;
-
-            // A.3. Efetuar o Débito
-            await tx.userItem.update({
-                where: { uuid: hubAccountUuid.uuid },
-                data: {
-                    balance: balanceAfter,
-                    updated_at: newDateF(now)
-                }
+            // A.2. Assinatura duplicada: como a carteira já está travada pelo débito acima,
+            // uma compra simultânea só chega aqui depois da outra terminar e a enxerga.
+            const alreadyActive = await tx.subscription.findFirst({
+                where: {
+                    user_info_uuid: subData.user_info_uuid,
+                    subscription_plan_uuid: subData.subscription_plan_uuid,
+                    status: 'ACTIVE'
+                },
+                select: { uuid: true }
             });
+            if (alreadyActive) {
+                throw new CustomError("Você já possui uma assinatura ativa para este plano.", 409);
+            }
             console.log('[CheckoutBalance] PASSO A (Débito): Sucesso.');
 
 
@@ -477,26 +485,20 @@ export class SubscriptionPrismaRepository implements ISubscriptionRepository {
             // ==================================================================================
             // PASSO E: CRÉDITO NA CONTA ADMIN (NOVO)
             // ==================================================================================
-            // 1. Buscar conta Admin
-            const adminItem = await tx.correctAccount.findUnique({
-                where: { uuid: adminUserItemUuid }
+            // 1. Crédito atômico na conta Admin (soma no banco, sem sobrescrever o saldo lido)
+            const adminUpdated = await tx.correctAccount.updateMany({
+                where: { uuid: adminUserItemUuid },
+                data: { balance: { increment: priceInCents }, updated_at: newDateF(now) }
             });
-
-            if (!adminItem) {
+            if (adminUpdated.count === 0) {
                 throw new CustomError("Conta da Administradora (Correct) não encontrada para crédito.", 500);
             }
-
-            const adminBalanceBefore = adminItem.balance;
-            const adminBalanceAfter = adminBalanceBefore + priceInCents; // Soma
-
-            // 2. Atualizar saldo Admin
-            await tx.correctAccount.update({
+            const adminAfterRow = await tx.correctAccount.findUnique({
                 where: { uuid: adminUserItemUuid },
-                data: {
-                    balance: adminBalanceAfter,
-                    updated_at: newDateF(now)
-                }
+                select: { balance: true }
             });
+            const adminBalanceAfter = adminAfterRow!.balance;
+            const adminBalanceBefore = adminBalanceAfter - priceInCents;
 
             // 3. Histórico Admin (Entrada de Receita)
             await tx.correctAccountHistory.create({
@@ -560,15 +562,18 @@ export class SubscriptionPrismaRepository implements ISubscriptionRepository {
     ): Promise<void> {
         await prismaClient.$transaction(async (tx) => {
 
-            // A) Desativar a Assinatura
-            await tx.subscription.update({
-                where: { uuid: subscriptionUuid },
+            // A) Desativar a Assinatura, só se ainda estiver ativa ou aguardando pagamento.
+            // Assim, um segundo cancelamento (ou um simultâneo) é recusado e não mexe no benefício.
+            const canceled = await tx.subscription.updateMany({
+                where: { uuid: subscriptionUuid, status: { in: ['ACTIVE', 'PENDING_PAYMENT'] } },
                 data: {
                     status: newSubStatus,
                     updated_at: date
-
                 }
             });
+            if (canceled.count === 0) {
+                throw new CustomError('Esta assinatura já foi cancelada ou expirou.', 409);
+            }
 
             // B) Desativar o Benefício (UserItem)
             // Isso impede o uso imediato e (dependendo do status) esconde do app

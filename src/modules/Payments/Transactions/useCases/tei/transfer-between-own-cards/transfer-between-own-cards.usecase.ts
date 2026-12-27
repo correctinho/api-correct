@@ -1,3 +1,4 @@
+import { canUserItemSpend } from '../../../../../../infra/databases/money-guards';
 import { ItemType } from "@prisma/client";
 import { IAppUserItemRepository } from "../../../../../AppUser/AppUserManagement/repositories/app-user-item-repository";
 import { ITransactionOrderRepository } from "../../../repositories/transaction-order.repository";
@@ -58,6 +59,11 @@ export class TransferBetweenOwnCardsUsecase {
         // Acessando os tipos para validação
         const originType = originUserItem.item_type // ou item_type
         const destType = destinationUserItem.item_type // ou item_type
+
+        // REGRA 1.1: Benefício bloqueado, inativo ou cancelado pelo empregador não movimenta dinheiro
+        if (!canUserItemSpend(originUserItem.status) || !canUserItemSpend(destinationUserItem.status)) {
+            throw new CustomError("Uma das contas está bloqueada, inativa ou cancelada e não pode movimentar saldo.", 403);
+        }
 
         // REGRA 2: Tipos Proibidos (Nenhum pode ser 'gratuito')
         if (originType === this.FORBIDDEN_TYPE || destType === this.FORBIDDEN_TYPE) {

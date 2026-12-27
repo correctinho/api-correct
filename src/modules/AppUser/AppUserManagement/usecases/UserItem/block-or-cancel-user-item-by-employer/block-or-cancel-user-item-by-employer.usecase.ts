@@ -13,7 +13,9 @@ export class BlockOrCanceluserItemByEmployerUsecase {
 
   async execute(input: InputBlockOrCancelUserItemByEmployer): Promise<OutputBlockOrCancelUserItemByEmployer> {
     if (!input.user_item_uuid) throw new CustomError("User item uuid is required", 400)
-    if (input.status === 'active') throw new CustomError("Invalid status", 400)
+    if (!(['blocked', 'cancelled', 'to_be_cancelled'] as string[]).includes(input.status)) {
+      throw new CustomError("Status inválido. Use blocked, cancelled ou to_be_cancelled.", 400)
+    }
 
     // 1. Find user item by id
     const userItem = await this.appUserItemRepository.find(new Uuid(input.user_item_uuid))
@@ -64,7 +66,7 @@ export class BlockOrCanceluserItemByEmployerUsecase {
     }
 
     // 4. Persist
-    await this.appUserItemRepository.update(userItem)
+    await this.appUserItemRepository.updateStatusFields(userItem)
 
     // 5. Return with System Message
     return {

@@ -1,3 +1,4 @@
+import { canUserItemSpend } from '../../../../../infra/databases/money-guards';
 import { pinAttemptGuard, remainingAttemptsText } from "../../../../../infra/security/pin-attempt-guard";
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
 import { IPasswordCrypto } from "../../../../../crypto/password.crypto";
@@ -56,7 +57,7 @@ export class ProcessPaymentByAppUserUsecase {
     if (!userItem) throw new CustomError("User item not found", 404);
     // 4. Validações de Negócio
     if (userItem.user_info_uuid.uuid !== data.appUserInfoID) throw new CustomError("User item is not from this user", 403);
-    if (userItem.status === "inactive" || userItem.status === "blocked") throw new CustomError("User item is not active", 403);
+    if (!canUserItemSpend(userItem.status)) throw new CustomError("User item is not active", 403);
     // 5. A verificação de saldo
     if (userItem.balance < transactionEntity.net_price) throw new CustomError("User item balance is not enough", 403);
 

@@ -1,3 +1,4 @@
+import { canUserItemSpend } from '../../../../../infra/databases/money-guards';
 // src/application/usecases/transactions/process-pos-transaction-with-offline-token.usecase.ts
 
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
@@ -90,7 +91,7 @@ export class ProcessPOSTransactionWithOfflineTokenUsecase {
     const userItem = await this.userItemRepository.find(tokenUserItemUuid);
     if (!userItem) throw new CustomError("User item associated with the token not found.", 404);
     if (userItem.user_info_uuid.uuid !== tokenUserInfoUuid.uuid) throw new CustomError("User item from token does not belong to the token's owner.", 403);
-    if (userItem.status === "inactive" || userItem.status === "blocked") throw new CustomError("User item associated with token is not active.", 403);
+    if (!canUserItemSpend(userItem.status)) throw new CustomError("User item associated with token is not active.", 403);
     // 8. Verificação de Saldo/Limite do UserItem
     if (userItem.balance < transactionEntity.net_price) throw new CustomError("User item balance is not enough for this transaction.", 403);
 

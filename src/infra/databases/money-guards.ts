@@ -69,3 +69,9 @@ export async function postPaidSettlementDate(tx: DbTx, payerUserItemUuid: string
     employer?.timezone || 'America/Campo_Grande'
   );
 }
+
+// Só benefício ativo, ou "a cancelar" (pré-pago que ainda usa o saldo restante), pode gastar.
+// Bloqueado, inativo e cancelado nunca movimentam dinheiro (lista de permitidos, não de proibidos).
+export function canUserItemSpend(status: string | undefined | null): boolean {
+  return status === 'active' || status === 'to_be_cancelled';
+}

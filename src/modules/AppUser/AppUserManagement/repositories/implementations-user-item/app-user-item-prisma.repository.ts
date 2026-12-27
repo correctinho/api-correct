@@ -386,6 +386,22 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
             },
         });
     }
+    async updateStatusFields(entity: AppUserItemEntity): Promise<void> {
+        const d = entity.toJSON();
+        await prismaClient.userItem.update({
+            where: { uuid: d.uuid },
+            data: {
+                status: d.status,
+                blocked_at: d.blocked_at,
+                cancelled_at: d.cancelled_at,
+                block_reason: d.block_reason,
+                cancel_reason: d.cancel_reason,
+                cancelling_request_at: d.cancelling_request_at,
+                grace_period_end_date: d.grace_period_end_date,
+                updated_at: d.updated_at,
+            },
+        });
+    }
     async update(entity: AppUserItemEntity): Promise<void> {
         const dataToSave = entity.toJSON();
         await prismaClient.userItem.update({
