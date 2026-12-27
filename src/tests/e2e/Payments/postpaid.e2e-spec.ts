@@ -238,8 +238,8 @@ describe('E2E - Pós-pago (auditoria de pagamentos)', () => {
             expect(inv!.paid_at).toBeTruthy();
         });
 
-        // O controller não trata erros e o `express-async-errors` não é carregado: o erro 400/404 vira
-        // rejeição sem tratamento e a requisição fica pendurada sem resposta (o teste estoura o tempo).
+        // Os erros 400/404 do caso de uso chegam ao errorMiddleware (app.ts carrega o `express-async-errors`);
+        // antes disso a requisição ficava pendurada sem resposta.
         it('fatura já paga: recusa com 400 e mensagem', async () => {
             const uuid = await newInvoice('PAID');
             const res = await payReq(uuid, adminToken);

@@ -1,3 +1,6 @@
+// Deve vir antes de qualquer rota: faz o Express 4 enviar erros de funções async ao errorMiddleware.
+// Sem isso, um controller sem try/catch deixava a requisição pendurada para sempre quando algo falhava.
+import "express-async-errors";
 import * as Sentry from "@sentry/node";
 import express, { Response, Request, NextFunction, Router } from 'express'
 import { router } from './routes'
