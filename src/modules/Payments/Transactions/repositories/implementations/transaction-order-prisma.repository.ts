@@ -2168,6 +2168,16 @@ export class TransactionOrderPrismaRepository
     }
 
     const result = await prismaClient.$transaction(async (tx) => {
+      // 0. Reivindica o estorno: só quem ainda encontra a venda como concluída segue. Dois estornos simultâneos
+      //    (ou um estorno com uma cópia antiga da venda) perdem aqui e nada é devolvido duas vezes.
+      const claimed = await tx.transactions.updateMany({
+        where: { uuid: transactionId, status: 'success' },
+        data: { status: 'cancelled', updated_at: newDateF(new Date()) }
+      });
+      if (claimed.count === 0) {
+        throw new CustomError("Esta venda não está mais concluída (já foi estornada ou cancelada).", 409);
+      }
+
       // 1. Busca BusinessAccount
       const businessAccount = await tx.businessAccount.findFirst({
         where: { business_info_uuid: favoredBusinessInfoId },
@@ -2181,15 +2191,22 @@ export class TransactionOrderPrismaRepository
       });
 
       let debitPartnerBalance = true;
+      // O que a loja já gastou na rede com este crédito pendente precisa voltar do saldo sacável dela.
+      let partnerAmountAlreadySpent = 0;
 
       if (partnerCredit && partnerCredit.status === 'PENDING') {
-        // Se o crédito ainda está pendente, não debitamos o saldo real, apenas cancelamos o crédito.
+        // Se o crédito ainda está pendente, não debitamos o saldo real pelo restante, apenas cancelamos o crédito.
+        // Condicional ao estado lido: se a loja gastou mais, ou a rotina liberou o crédito, no meio do caminho, não segue.
         debitPartnerBalance = false;
-        
-        await tx.partnerCredit.update({
-          where: { uuid: partnerCredit.uuid },
+        partnerAmountAlreadySpent = partnerCredit.spent_amount;
+
+        const cancelledCredit = await tx.partnerCredit.updateMany({
+          where: { uuid: partnerCredit.uuid, status: 'PENDING', spent_amount: partnerCredit.spent_amount },
           data: { status: 'CANCELLED' }
         });
+        if (cancelledCredit.count === 0) {
+          throw new CustomError("O crédito da loja mudou durante o estorno. Tente novamente.", 409);
+        }
       }
 
       // 2. Busca CorrectAccount
@@ -2216,23 +2233,26 @@ export class TransactionOrderPrismaRepository
         if (!payerBusinessAccount) throw new CustomError("Payer BusinessAccount not found", 404);
       }
 
-      if (debitPartnerBalance) {
-        if (businessAccount.balance < partnerAmountToDebit) {
+      const partnerAmountFromBalance = debitPartnerBalance ? partnerAmountToDebit : partnerAmountAlreadySpent;
+      if (partnerAmountFromBalance > 0) {
+        // Debita o parceiro de forma condicional: só se o saldo ainda cobrir o valor.
+        const partnerDebited = await tx.businessAccount.updateMany({
+          where: { uuid: businessAccount.uuid, balance: { gte: partnerAmountFromBalance } },
+          data: { balance: { decrement: partnerAmountFromBalance } }
+        });
+        if (partnerDebited.count === 0) {
           throw new CustomError("Saldo insuficiente na conta do parceiro para realizar o estorno.", 400);
         }
-
-        // Debita Parceiro
-        await tx.businessAccount.update({
-          where: { uuid: businessAccount.uuid },
-          data: { balance: { decrement: partnerAmountToDebit } }
-        });
+        const partnerAfter = (await tx.businessAccount.findUniqueOrThrow({
+          where: { uuid: businessAccount.uuid }, select: { balance: true }
+        })).balance;
         await tx.businessAccountHistory.create({
           data: {
             business_account_uuid: businessAccount.uuid,
             event_type: 'REFUND_ISSUED',
-            amount: -partnerAmountToDebit,
-            balance_before: businessAccount.balance,
-            balance_after: businessAccount.balance - partnerAmountToDebit,
+            amount: -partnerAmountFromBalance,
+            balance_before: partnerAfter + partnerAmountFromBalance,
+            balance_after: partnerAfter,
             related_transaction_uuid: transactionId
           }
         });
@@ -2315,15 +2335,7 @@ export class TransactionOrderPrismaRepository
         });
       }
 
-      // Atualiza Transação para cancelada
-      await tx.transactions.update({
-        where: { uuid: transactionId },
-        data: {
-          status: 'cancelled',
-          updated_at: newDateF(new Date())
-        }
-      });
-
+      // (A venda já foi marcada como cancelada na reivindicação do passo 0.)
       return {
         success: true,
         netRefundedToUser: netPriceToRefund

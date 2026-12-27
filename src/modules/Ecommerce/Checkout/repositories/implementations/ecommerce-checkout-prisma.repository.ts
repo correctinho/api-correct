@@ -46,6 +46,12 @@ export class EcommerceCheckoutPrismaRepository implements IEcommerceCheckoutRepo
         throw new CustomError("Este carrinho já foi pago ou foi alterado. Confira seus pedidos.", 409);
       }
 
+      // 0.5 Pós-pago: confere já na compra se o empregador tem dia de corte configurado. Com o dinheiro em custódia a data
+      //     só seria calculada na liquidação, e uma configuração faltante travaria o pedido depois de cobrado.
+      if (!data.isPrePaid) {
+        await postPaidSettlementDate(tx, debitedUserItemId, new Date());
+      }
+
       // 1. Débito condicional no banco: só desconta se o saldo ainda cobrir o valor (sem corrida entre dois carrinhos).
       const debitedUserItemBalanceAfter = await debitUserItemGuarded(
         tx,

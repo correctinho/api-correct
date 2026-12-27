@@ -131,3 +131,21 @@ Testes: `src/tests/e2e/Payments/postpaid.e2e-spec.ts`. Os `it.failing` descrevem
 | 8 | Vencimento da fatura é 1 dia após o fechamento; comentário diz 5 dias | Baixa (definir) |
 | 9 | Renovação de limite grava saldo absoluto e roda mesmo sem a fatura paga | Média (regra a confirmar) |
 | 10 | Dia de corte ausente bloqueia a compra (404): comportamento seguro, coberto por teste | OK |
+
+## 8. Regras de negócio confirmadas pelo dono do produto (2026-12-26)
+Pós-pago e créditos da loja:
+1. A venda pós-pago gera **crédito** para a loja na hora. Esse crédito pode ser gasto a qualquer momento **dentro da rede Correct** (pagamento entre parceiros), mas **não pode ser sacado**.
+2. Na **data de liberação** o crédito vira **saldo sacável** (`BusinessAccount.balance`). A tela do parceiro separa os dois tipos de saldo.
+3. Se o parceiro paga uma compra usando esse crédito, o valor vira um **novo crédito** para o parceiro que vendeu, com a data de liberação dele (fluxo B2B, `processPaymentByBusiness`).
+4. **Data de liberação:** dia 25, 2 meses depois da compra (+1 mês se a compra foi depois do dia de corte do empregador). Atraso de 2 meses é intencional.
+5. **A loja recebe independentemente de o empregador ter pago a fatura.** O risco de inadimplência do empregador é do negócio (inclusive o cashback dado antes do pagamento). Não há condição de fatura paga na liberação.
+6. A plataforma dá o cashback também no pós-pago (recebe a taxa líquida).
+
+Consequência técnica: `ReleasePartnerCreditsJob` está de acordo com as regras; não precisa de ligação com a fatura.
+
+## 9. Estorno de venda (2026-12-26)
+Corrigido em `refundPartnerSale`: venda reivindicada de forma atômica (só estorna se ainda `success`), débito condicional da loja, e cobrança da parte já gasta de um crédito pendente. Testes: `src/tests/e2e/Payments/refund.e2e-spec.ts`.
+
+Decisão confirmada: se o usuário já gastou o cashback, a carteira Correct pode ficar **negativa** (dívida abatida pelo próximo cashback). Não é bug.
+
+Pendentes: teste do estorno de compra entre parceiros (B2B); conferir se a fatura do empregador já gerada exclui vendas estornadas depois.
