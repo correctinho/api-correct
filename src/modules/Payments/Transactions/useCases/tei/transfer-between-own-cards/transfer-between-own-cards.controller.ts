@@ -1,3 +1,6 @@
+import { IPasswordCrypto } from '../../../../../../infra/shared/crypto/password.crypto';
+import { PasswordBCrypt } from '../../../../../../infra/shared/crypto/password.bcrypt';
+import { pinAttemptGuard, remainingAttemptsText } from '../../../../../../infra/security/pin-attempt-guard';
 import { Request, Response } from 'express';
 import { IAppUserItemRepository } from '../../../../../AppUser/AppUserManagement/repositories/app-user-item-repository';
 import { ITransactionOrderRepository } from '../../../repositories/transaction-order.repository';
@@ -8,7 +11,8 @@ import { TransferBetweenOwnCardsUsecase } from './transfer-between-own-cards.use
 export class TransferBetweenOwnCardsController {
     constructor(
         private readonly userItemRepository: IAppUserItemRepository,
-        private readonly transactionRepository: ITransactionOrderRepository
+        private readonly transactionRepository: ITransactionOrderRepository,
+        private readonly hashService: IPasswordCrypto = new PasswordBCrypt()
     ) {}
 
     async handle(req: Request, res: Response) {
@@ -30,6 +34,16 @@ export class TransferBetweenOwnCardsController {
             if (typeof amountInCents !== 'number') {
                  throw new CustomError("O campo amountInCents deve ser um número.", 400);
             }
+
+            // PIN de transação: confirma que quem transfere é o dono da conta (mesma regra dos pagamentos), com limite de tentativas.
+            const existingPin = req.appUser.transaction_pin;
+            const incomingPin = req.body?.incoming_pin;
+            if (!existingPin) throw new CustomError('Você ainda não criou o seu PIN de transação.', 403);
+            if (!incomingPin) throw new CustomError('Informe o seu PIN de transação.', 400);
+            await pinAttemptGuard.verify(
+                'transaction', userId, String(incomingPin), existingPin, this.hashService,
+                (remaining) => new CustomError('PIN de transação inválido.' + remainingAttemptsText(remaining), 403)
+            );
 
             // 3. Montar o DTO de entrada
             const inputDto: InputTransferBetweenOwnCardsDTO = {

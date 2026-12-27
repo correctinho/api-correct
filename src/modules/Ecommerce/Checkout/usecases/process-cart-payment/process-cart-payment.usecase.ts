@@ -1,3 +1,4 @@
+import { pinAttemptGuard, remainingAttemptsText } from "../../../../../infra/security/pin-attempt-guard";
 import { freightQuoteTtlMinutes } from "../../../Carts/services/freight-quote-ttl";
 import { TransactionStatus } from "@prisma/client";
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
@@ -36,9 +37,10 @@ export class ProcessCartPaymentUseCase {
     if (!data.incoming_pin) {
       throw new CustomError("Informe o seu PIN de transação.", 400);
     }
-    if (!(await this.pinHasher.compare(String(data.incoming_pin), data.existing_pin))) {
-      throw new CustomError("PIN de transação inválido.", 403);
-    }
+    await pinAttemptGuard.verify(
+      'transaction', appUserInfoID, String(data.incoming_pin), data.existing_pin, this.pinHasher,
+      (remaining) => new CustomError("PIN de transação inválido." + remainingAttemptsText(remaining), 403)
+    );
 
     // 1. Busca e valida o Carrinho
     const cart = await this.cartRepository.findCartById(new Uuid(cart_uuid));

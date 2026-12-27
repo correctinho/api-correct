@@ -1,3 +1,4 @@
+import { pinAttemptGuard, remainingAttemptsText } from "../../../../../infra/security/pin-attempt-guard";
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
 import { IPasswordCrypto } from "../../../../../crypto/password.crypto";
 import { CustomError } from "../../../../../errors/custom.error";
@@ -25,10 +26,10 @@ export class ProcessPaymentByAppUserUsecase {
     // 1. Validamos o PIN
     // existing pin vem do middleware (req.appUser.transaction_pin)
     // incoming pin vem do body (data.incoming_pin)
-    const isPinValid = await this.hashService.compare(data.incoming_pin, data.existing_pin);
-    if (!isPinValid) {
-      throw new CustomError("Invalid Transaction PIN.", 403); // 403 Forbidden
-    }
+    await pinAttemptGuard.verify(
+      'transaction', data.appUserInfoID, data.incoming_pin, data.existing_pin, this.hashService,
+      (remaining) => new CustomError("Invalid Transaction PIN." + remainingAttemptsText(remaining), 403) // 403 Forbidden
+    );
 
     // 2. Buscamos a ENTIDADE diretamente. O método find() já a retorna hidratada.
     const transactionEntity = await this.transactionOrderRepository.find(new Uuid(data.transactionId));

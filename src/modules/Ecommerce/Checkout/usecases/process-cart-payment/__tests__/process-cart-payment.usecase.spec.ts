@@ -1,6 +1,13 @@
 import { ProcessCartPaymentUseCase } from "../process-cart-payment.usecase";
 import { Uuid } from "../../../../../../@shared/ValueObjects/uuid.vo";
 
+// O limite de tentativas usa o Redis; aqui ele é simulado (o comportamento real é testado em infra/security e no e2e pin-limit).
+jest.mock('../../../../../../infra/security/pin-attempt-guard', () => {
+    const actual = jest.requireActual('../../../../../../infra/security/pin-attempt-guard');
+    const memory = new actual.PinAttemptGuard(() => ({ incr: async () => 1, expire: async () => undefined, del: async () => undefined }));
+    return { ...actual, pinAttemptGuard: memory };
+});
+
 describe("ProcessCartPaymentUseCase", () => {
     let processCartPaymentUseCase: ProcessCartPaymentUseCase;
     let mockCartRepository: any;
@@ -243,7 +250,7 @@ describe("ProcessCartPaymentUseCase", () => {
             .rejects.toMatchObject({ statusCode: 400 });
         mockPinHasher.compare.mockResolvedValueOnce(false);
         await expect(processCartPaymentUseCase.execute({ ...base, incoming_pin: '0000', existing_pin: 'hash' }))
-            .rejects.toMatchObject({ statusCode: 403, message: "PIN de transação inválido." });
+            .rejects.toMatchObject({ statusCode: 403, message: "PIN de transação inválido. Restam 4 tentativas." });
 
         expect(mockCartRepository.findCartById).not.toHaveBeenCalled();
         expect(mockEcommerceCheckoutRepository.processCheckout).not.toHaveBeenCalled();
