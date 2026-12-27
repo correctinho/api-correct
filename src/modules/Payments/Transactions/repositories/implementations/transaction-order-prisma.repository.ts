@@ -1581,6 +1581,8 @@ export class TransactionOrderPrismaRepository
     const result = await prismaClient.$transaction(async (tx) => {
       // --- PASSO 1: INICIALIZAÇÃO E PREPARAÇÃO ---
       const transactionJson = transaction.toJSON();
+      // Reivindica a cobrança: dois pagamentos simultâneos da mesma cobrança não podem passar os dois.
+      await claimPendingTransaction(tx, transactionJson.uuid);
       let amountToPayInCents = transactionJson.net_price;
       const cashbackAmountToCreditPayer = transactionJson.cashback || 0; // O Cashback total da compra
       
@@ -1694,7 +1696,7 @@ export class TransactionOrderPrismaRepository
             business_account_uuid: payerAccountJson.uuid,
             event_type: 'PAYOUT_PROCESSED',
             amount: -totalPaidFromLiquid,
-            balance_before: currentPayerBalance, // Foto antes do pagamento
+            balance_before: updatedPayerAccount.balance + totalPaidFromLiquid, // Saldo antes, calculado a partir do saldo real do banco
             balance_after: updatedPayerAccount.balance, // Foto exata do banco agora
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -1720,7 +1722,7 @@ export class TransactionOrderPrismaRepository
             business_account_uuid: sellerAccount.uuid,
             event_type: 'PAYMENT_RECEIVED',
             amount: sellerLiquidToReceive,
-            balance_before: sellerAccount.balance,
+            balance_before: updatedSellerAccount.balance - sellerLiquidToReceive,
             balance_after: updatedSellerAccount.balance,
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -1738,7 +1740,7 @@ export class TransactionOrderPrismaRepository
             correct_account_uuid: correctAccount.uuid,
             event_type: CorrectAccountEventType.PLATFORM_FEE_COLLECTED,
             amount: platformNetFeeAmount,
-            balance_before: correctAccount.balance,
+            balance_before: updatedCorrectAccount.balance - platformNetFeeAmount,
             balance_after: updatedCorrectAccount.balance,
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -1759,7 +1761,7 @@ export class TransactionOrderPrismaRepository
             business_account_uuid: payerAccountJson.uuid,
             event_type: 'CASHBACK_RECEIVED',
             amount: cashbackAmountToCreditPayer,
-            balance_before: currentPayerBalance, // A foto logo após o débito (se houve)
+            balance_before: updatedPayerAccountWithCashback.balance - cashbackAmountToCreditPayer,
             balance_after: updatedPayerAccountWithCashback.balance, // Saldo final final
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -2185,28 +2187,25 @@ export class TransactionOrderPrismaRepository
       });
       if (!businessAccount) throw new CustomError("BusinessAccount not found", 404);
 
-      // 1.5 Busca PartnerCredit atrelado à transação
-      const partnerCredit = await tx.partnerCredit.findFirst({
+      // 1.5 Créditos da loja atrelados à venda. Uma compra B2B pode gerar vários (um por crédito gasto pela compradora).
+      //     Cada crédito ainda pendente é cancelado. Condicional ao estado lido: se a loja gastou mais, ou a rotina
+      //     liberou o crédito, no meio do caminho, o estorno não segue.
+      const partnerCredits = await tx.partnerCredit.findMany({
         where: { original_transaction_uuid: transactionId }
       });
-
-      let debitPartnerBalance = true;
-      // O que a loja já gastou na rede com este crédito pendente precisa voltar do saldo sacável dela.
-      let partnerAmountAlreadySpent = 0;
-
-      if (partnerCredit && partnerCredit.status === 'PENDING') {
-        // Se o crédito ainda está pendente, não debitamos o saldo real pelo restante, apenas cancelamos o crédito.
-        // Condicional ao estado lido: se a loja gastou mais, ou a rotina liberou o crédito, no meio do caminho, não segue.
-        debitPartnerBalance = false;
-        partnerAmountAlreadySpent = partnerCredit.spent_amount;
-
+      // O que ainda está em crédito pendente sai com o cancelamento; o resto (saldo já recebido, liquidado ou gasto
+      // na rede) precisa voltar do saldo sacável da loja.
+      let pendingCreditRemaining = 0;
+      for (const credit of partnerCredits) {
+        if (credit.status !== 'PENDING') continue;
         const cancelledCredit = await tx.partnerCredit.updateMany({
-          where: { uuid: partnerCredit.uuid, status: 'PENDING', spent_amount: partnerCredit.spent_amount },
+          where: { uuid: credit.uuid, status: 'PENDING', balance: credit.balance, spent_amount: credit.spent_amount },
           data: { status: 'CANCELLED' }
         });
         if (cancelledCredit.count === 0) {
           throw new CustomError("O crédito da loja mudou durante o estorno. Tente novamente.", 409);
         }
+        pendingCreditRemaining += credit.balance;
       }
 
       // 2. Busca CorrectAccount
@@ -2233,7 +2232,7 @@ export class TransactionOrderPrismaRepository
         if (!payerBusinessAccount) throw new CustomError("Payer BusinessAccount not found", 404);
       }
 
-      const partnerAmountFromBalance = debitPartnerBalance ? partnerAmountToDebit : partnerAmountAlreadySpent;
+      const partnerAmountFromBalance = Math.max(0, partnerAmountToDebit - pendingCreditRemaining);
       if (partnerAmountFromBalance > 0) {
         // Debita o parceiro de forma condicional: só se o saldo ainda cobrir o valor.
         const partnerDebited = await tx.businessAccount.updateMany({
@@ -2319,20 +2318,56 @@ export class TransactionOrderPrismaRepository
           }
         }
       } else if (payerBusinessAccount) {
-        await tx.businessAccount.update({
-          where: { uuid: payerBusinessAccount.uuid },
-          data: { balance: { increment: netPriceToRefund } }
-        });
-        await tx.businessAccountHistory.create({
-          data: {
-            business_account_uuid: payerBusinessAccount.uuid,
-            event_type: 'OTHER',
-            amount: netPriceToRefund,
-            balance_before: payerBusinessAccount.balance,
-            balance_after: payerBusinessAccount.balance + netPriceToRefund,
-            related_transaction_uuid: transactionId
-          }
-        });
+        // Créditos que a compradora gastou nesta compra voltam como crédito, se ainda pendentes.
+        // Os que já foram liquidados não têm como voltar: essa parte volta como saldo.
+        const spends = await tx.partnerCreditSpend.findMany({ where: { spending_transaction_uuid: transactionId } });
+        let restoredAsCredit = 0;
+        for (const spend of spends) {
+          const restored = await tx.partnerCredit.updateMany({
+            where: { uuid: spend.partner_credit_uuid, status: 'PENDING' },
+            data: { balance: { increment: spend.amount_spent }, spent_amount: { decrement: spend.amount_spent } }
+          });
+          if (restored.count > 0) restoredAsCredit += spend.amount_spent;
+        }
+
+        const liquidRefund = netPriceToRefund - restoredAsCredit;
+        if (liquidRefund > 0) {
+          const after = (await tx.businessAccount.update({
+            where: { uuid: payerBusinessAccount.uuid },
+            data: { balance: { increment: liquidRefund } },
+            select: { balance: true }
+          })).balance;
+          await tx.businessAccountHistory.create({
+            data: {
+              business_account_uuid: payerBusinessAccount.uuid,
+              event_type: 'OTHER',
+              amount: liquidRefund,
+              balance_before: after - liquidRefund,
+              balance_after: after,
+              related_transaction_uuid: transactionId
+            }
+          });
+        }
+
+        // Retira o cashback que a compradora ganhou na compra. Como no estorno para o usuário, se ela já gastou o
+        // cashback a conta pode ficar negativa e o próximo recebimento abate.
+        if (cashbackToDeduct > 0) {
+          const after = (await tx.businessAccount.update({
+            where: { uuid: payerBusinessAccount.uuid },
+            data: { balance: { decrement: cashbackToDeduct } },
+            select: { balance: true }
+          })).balance;
+          await tx.businessAccountHistory.create({
+            data: {
+              business_account_uuid: payerBusinessAccount.uuid,
+              event_type: 'OTHER',
+              amount: -cashbackToDeduct,
+              balance_before: after + cashbackToDeduct,
+              balance_after: after,
+              related_transaction_uuid: transactionId
+            }
+          });
+        }
       }
 
       // (A venda já foi marcada como cancelada na reivindicação do passo 0.)

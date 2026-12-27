@@ -148,7 +148,9 @@ Corrigido em `refundPartnerSale`: venda reivindicada de forma atômica (só esto
 
 Decisão confirmada: se o usuário já gastou o cashback, a carteira Correct pode ficar **negativa** (dívida abatida pelo próximo cashback). Não é bug.
 
-Pendentes: teste do estorno de compra entre parceiros (B2B); conferir se a fatura do empregador já gerada exclui vendas estornadas depois.
+Estorno de compra entre parceiros (B2B) testado e corrigido (`refund-b2b.e2e-spec.ts`): a compradora recebe de volta os créditos que gastou (ou saldo, se já liquidados), perde o cashback (pode ficar negativa se já gastou, igual ao estorno para o usuário), e todos os créditos da loja vendedora são cancelados. O pagamento B2B passou a reivindicar a cobrança (duas tentativas simultâneas não cobram duas vezes).
+
+Pendente: conferir se a fatura do empregador já gerada exclui vendas estornadas depois.
 
 ## 10. Relatório de conciliação (somente leitura)
 
