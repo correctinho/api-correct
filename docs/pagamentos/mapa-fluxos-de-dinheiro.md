@@ -149,3 +149,20 @@ Corrigido em `refundPartnerSale`: venda reivindicada de forma atômica (só esto
 Decisão confirmada: se o usuário já gastou o cashback, a carteira Correct pode ficar **negativa** (dívida abatida pelo próximo cashback). Não é bug.
 
 Pendentes: teste do estorno de compra entre parceiros (B2B); conferir se a fatura do empregador já gerada exclui vendas estornadas depois.
+
+## 10. Relatório de conciliação (somente leitura)
+
+Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferir o banco impresso e acrescentar `--allow-remote`. `--json` traz o relatório completo. Termina com código 1 se achar algum ERRO. Código em `src/modules/Payments/Reconciliation/`, teste em `src/tests/e2e/Payments/reconciliation.e2e-spec.ts`.
+
+| Verificação | Gravidade | O que indica |
+| --- | --- | --- |
+| Saldo negativo (benefício, loja) | ERRO | Débito sem proteção ou dinheiro criado/perdido |
+| Saldo negativo da conta Correct | INFO | Esperado quando um estorno devolve cashback já gasto |
+| Linha de extrato em que depois − antes ≠ valor | ERRO | Extrato gravado errado |
+| Extrato com salto / saldo atual ≠ último saldo do extrato | ATENÇÃO | Saldo mudou sem extrato (ex.: limite do empregador) ou gravação errada; conferir caso a caso |
+| Venda aprovada no balcão sem lançamento no extrato do cliente | ERRO | Dinheiro saiu sem registro |
+| Cobrança Pix pendente há mais de 2 dias; assinatura aguardando Pix há mais de 2 dias | INFO | Pix vencido nunca limpo (ainda não há rotina de limpeza) |
+| Cobrança de balcão pendente há mais de 2 horas | ATENÇÃO | Rotina de abandono pode não estar rodando |
+| Assinatura ativa sem data de término / vencida há mais de 2 dias | ATENÇÃO | Assinaturas antigas pagas por Pix (sem fim) ou rotina de expiração parada |
+| Crédito da loja pendente com liberação vencida há mais de 2 dias | ATENÇÃO | `release-partner-credits` não está agendada |
+| Crédito da loja com saldo/gasto negativo | ERRO | Gravação incoerente |

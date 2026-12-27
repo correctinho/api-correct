@@ -1,0 +1,147 @@
+import { prismaClient } from '../../../infra/databases/prisma.config';
+
+// Relatório de conciliação: SOMENTE LEITURA. Procura sinais de dinheiro fora do lugar e de sujeira antiga.
+// Cada verificação devolve quantos casos achou e uma amostra. Não corrige nada.
+
+export type Severity = 'erro' | 'atencao' | 'info';
+
+export interface ReconciliationFinding {
+    code: string;
+    title: string;
+    severity: Severity;
+    explanation: string;
+    count: number;
+    samples: Record<string, unknown>[];
+}
+
+type Db = Pick<typeof prismaClient, '$queryRawUnsafe'>;
+
+const SAMPLE_SIZE = 20;
+const DAY_MS = 86_400_000;
+
+// Contas que guardam saldo. Os nomes são fixos (nunca vêm de entrada do usuário).
+const ACCOUNTS = [
+    { kind: 'Benefício do usuário', table: 'user_item', history: 'user_item_history', fk: 'user_item_uuid', negative: 'erro' as Severity },
+    { kind: 'Conta da loja', table: 'business_account', history: 'business_account_history', fk: 'business_account_uuid', negative: 'erro' as Severity },
+    // A carteira Correct pode ficar negativa de propósito (estorno de cashback já gasto).
+    { kind: 'Conta Correct', table: 'correct_account', history: 'correct_account_history', fk: 'correct_account_uuid', negative: 'info' as Severity },
+];
+
+const PIX_TYPES = ['CASH_IN_PIX_USER', 'CASH_IN_PIX_PARTNER', 'SUBSCRIPTION_PAYMENT', 'ONBOARDING_PIX', 'COMPANY_PRE_PAID_RECHARGE'];
+const POS_TYPES = ['POS_PAYMENT', 'POS_OFFLINE_PAYMENT'];
+
+async function finding(
+    db: Db,
+    meta: Pick<ReconciliationFinding, 'code' | 'title' | 'severity' | 'explanation'>,
+    countSql: string,
+    sampleSql: string,
+    params: unknown[] = []
+): Promise<ReconciliationFinding> {
+    const countRows: any[] = await db.$queryRawUnsafe(countSql, ...params);
+    const samples: any[] = await db.$queryRawUnsafe(`${sampleSql} LIMIT ${SAMPLE_SIZE}`, ...params);
+    return { ...meta, count: Number(countRows[0]?.count ?? 0), samples };
+}
+
+export async function runReconciliation(db: Db = prismaClient, now: Date = new Date()): Promise<ReconciliationFinding[]> {
+    const out: ReconciliationFinding[] = [];
+    const twoDaysAgo = new Date(now.getTime() - 2 * DAY_MS);
+    const twoHoursAgo = new Date(now.getTime() - 2 * 3_600_000);
+
+    for (const a of ACCOUNTS) {
+        out.push(await finding(db,
+            { code: `SALDO_NEGATIVO:${a.table}`, title: `${a.kind}: saldo negativo`, severity: a.negative,
+              explanation: a.negative === 'info' ? 'Esperado quando um estorno devolve cashback que já foi gasto.' : 'Saldo nunca deveria ficar abaixo de zero.' },
+            `SELECT COUNT(*)::int AS count FROM ${a.table} WHERE balance < 0`,
+            `SELECT uuid, balance FROM ${a.table} WHERE balance < 0 ORDER BY balance ASC`));
+
+        out.push(await finding(db,
+            { code: `EXTRATO_LINHA_INCOERENTE:${a.table}`, title: `${a.kind}: linha de extrato cujo valor não bate com antes/depois`, severity: 'erro',
+              explanation: 'Em toda linha, saldo depois menos saldo antes deve ser igual ao valor movimentado.' },
+            `SELECT COUNT(*)::int AS count FROM ${a.history} WHERE balance_after - balance_before <> amount`,
+            `SELECT uuid, ${a.fk} AS conta, amount, balance_before, balance_after FROM ${a.history} WHERE balance_after - balance_before <> amount ORDER BY created_at DESC`));
+
+        out.push(await finding(db,
+            { code: `EXTRATO_QUEBRADO:${a.table}`, title: `${a.kind}: extrato com salto (saldo antes diferente do saldo depois da linha anterior)`, severity: 'atencao',
+              explanation: 'Indica saldo alterado sem registro no extrato (ou linhas gravadas fora de ordem). Confirme caso a caso.' },
+            `SELECT COUNT(*)::int AS count FROM (SELECT balance_before, LAG(balance_after) OVER (PARTITION BY ${a.fk} ORDER BY created_at, uuid) AS prev FROM ${a.history}) t WHERE prev IS NOT NULL AND balance_before <> prev`,
+            `SELECT conta, uuid, balance_before, prev AS saldo_depois_da_linha_anterior, created_at FROM (SELECT ${a.fk} AS conta, uuid, balance_before, created_at, LAG(balance_after) OVER (PARTITION BY ${a.fk} ORDER BY created_at, uuid) AS prev FROM ${a.history}) t WHERE prev IS NOT NULL AND balance_before <> prev ORDER BY created_at DESC`));
+
+        const drift = `FROM ${a.table} acc JOIN LATERAL (SELECT balance_after FROM ${a.history} h WHERE h.${a.fk} = acc.uuid ORDER BY h.created_at DESC, h.uuid DESC LIMIT 1) last ON TRUE WHERE last.balance_after <> acc.balance`;
+        out.push(await finding(db,
+            { code: `SALDO_DIFERE_DO_EXTRATO:${a.table}`, title: `${a.kind}: saldo atual diferente do último saldo do extrato`, severity: 'atencao',
+              explanation: 'O saldo mudou sem linha de extrato (por exemplo, limite alterado pelo empregador) ou algo foi gravado errado.' },
+            `SELECT COUNT(*)::int AS count ${drift}`,
+            `SELECT acc.uuid, acc.balance AS saldo_atual, last.balance_after AS ultimo_saldo_do_extrato, (acc.balance - last.balance_after) AS diferenca ${drift} ORDER BY ABS(acc.balance - last.balance_after) DESC`));
+    }
+
+    out.push(await finding(db,
+        { code: 'VENDA_SEM_EXTRATO', title: 'Venda aprovada no balcão sem lançamento no extrato do cliente', severity: 'erro',
+          explanation: 'Toda venda aprovada com benefício deve ter a saída registrada no extrato do cliente.' },
+        `SELECT COUNT(*)::int AS count FROM transactions t WHERE t.status = 'success' AND t.transaction_type::text = ANY($1) AND t.user_item_uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.related_transaction_uuid = t.uuid)`,
+        `SELECT t.uuid, t.transaction_type, t.net_price, t.created_at FROM transactions t WHERE t.status = 'success' AND t.transaction_type::text = ANY($1) AND t.user_item_uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.related_transaction_uuid = t.uuid) ORDER BY t.created_at DESC`,
+        [POS_TYPES]));
+
+    const isoDate = `t.created_at ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'`;
+    out.push(await finding(db,
+        { code: 'COBRANCA_PIX_PENDENTE_VELHA', title: 'Cobrança Pix pendente há mais de 2 dias', severity: 'info',
+          explanation: 'O Pix já venceu e nunca foi pago. Sem rotina de limpeza, essas cobranças ficam pendentes para sempre.' },
+        `SELECT COUNT(*)::int AS count FROM transactions t WHERE t.status = 'pending' AND t.transaction_type::text = ANY($1) AND ${isoDate} AND t.created_at::timestamp < $2::timestamp`,
+        `SELECT t.uuid, t.transaction_type, t.net_price, t.created_at FROM transactions t WHERE t.status = 'pending' AND t.transaction_type::text = ANY($1) AND ${isoDate} AND t.created_at::timestamp < $2::timestamp ORDER BY t.created_at ASC`,
+        [PIX_TYPES, twoDaysAgo.toISOString()]));
+
+    out.push(await finding(db,
+        { code: 'COBRANCA_BALCAO_PENDENTE_VELHA', title: 'Cobrança de balcão pendente há mais de 2 horas', severity: 'atencao',
+          explanation: 'A rotina de abandono (a cada 30 minutos) deveria ter cancelado. Pode indicar que ela não está rodando.' },
+        `SELECT COUNT(*)::int AS count FROM transactions t WHERE t.status = 'pending' AND t.transaction_type::text = ANY($1) AND ${isoDate} AND t.created_at::timestamp < $2::timestamp`,
+        `SELECT t.uuid, t.transaction_type, t.net_price, t.created_at FROM transactions t WHERE t.status = 'pending' AND t.transaction_type::text = ANY($1) AND ${isoDate} AND t.created_at::timestamp < $2::timestamp ORDER BY t.created_at ASC`,
+        [POS_TYPES, twoHoursAgo.toISOString()]));
+
+    out.push(await finding(db,
+        { code: 'ASSINATURA_AGUARDANDO_PIX_VELHA', title: 'Assinatura aguardando pagamento há mais de 2 dias', severity: 'info',
+          explanation: 'O Pix de assinatura vence em 24 horas. Essas assinaturas podem ser canceladas na limpeza.' },
+        `SELECT COUNT(*)::int AS count FROM subscriptions WHERE status = 'PENDING_PAYMENT' AND created_at < $1::timestamp`,
+        `SELECT uuid, user_info_uuid, created_at FROM subscriptions WHERE status = 'PENDING_PAYMENT' AND created_at < $1::timestamp ORDER BY created_at ASC`,
+        [twoDaysAgo.toISOString()]));
+
+    out.push(await finding(db,
+        { code: 'ASSINATURA_ATIVA_SEM_FIM', title: 'Assinatura ativa sem data de término', severity: 'atencao',
+          explanation: 'Sem data de término a assinatura nunca expira. Acontecia com assinaturas pagas por Pix antes da correção; precisam de data manual.' },
+        `SELECT COUNT(*)::int AS count FROM subscriptions WHERE status = 'ACTIVE' AND end_date IS NULL`,
+        `SELECT uuid, user_info_uuid, subscription_plan_uuid, start_date, next_billing_date FROM subscriptions WHERE status = 'ACTIVE' AND end_date IS NULL ORDER BY start_date ASC`));
+
+    out.push(await finding(db,
+        { code: 'ASSINATURA_ATIVA_VENCIDA', title: 'Assinatura ativa com data de término há mais de 2 dias', severity: 'atencao',
+          explanation: 'A rotina diária de expiração deveria ter encerrado. Pode indicar que ela não está rodando.' },
+        `SELECT COUNT(*)::int AS count FROM subscriptions WHERE status = 'ACTIVE' AND end_date IS NOT NULL AND end_date < $1::timestamp`,
+        `SELECT uuid, user_info_uuid, end_date FROM subscriptions WHERE status = 'ACTIVE' AND end_date IS NOT NULL AND end_date < $1::timestamp ORDER BY end_date ASC`,
+        [twoDaysAgo.toISOString()]));
+
+    out.push(await finding(db,
+        { code: 'CREDITO_LOJA_ATRASADO', title: 'Crédito da loja pendente com data de liberação vencida há mais de 2 dias', severity: 'atencao',
+          explanation: 'A rotina release-partner-credits deveria ter liberado. Pode indicar que ela não está agendada no cron-job.org.' },
+        `SELECT COUNT(*)::int AS count FROM partner_credits WHERE status = 'PENDING' AND availability_date < $1::timestamp`,
+        `SELECT uuid, business_account_uuid, balance, availability_date FROM partner_credits WHERE status = 'PENDING' AND availability_date < $1::timestamp ORDER BY availability_date ASC`,
+        [twoDaysAgo.toISOString()]));
+
+    out.push(await finding(db,
+        { code: 'CREDITO_LOJA_INCOERENTE', title: 'Crédito da loja com saldo ou gasto negativo', severity: 'erro',
+          explanation: 'Saldo e valor gasto de um crédito nunca podem ser negativos.' },
+        `SELECT COUNT(*)::int AS count FROM partner_credits WHERE balance < 0 OR spent_amount < 0`,
+        `SELECT uuid, business_account_uuid, balance, spent_amount, status FROM partner_credits WHERE balance < 0 OR spent_amount < 0 ORDER BY created_at DESC`));
+
+    return out;
+}
+
+export function formatReport(findings: ReconciliationFinding[]): string {
+    const label: Record<Severity, string> = { erro: 'ERRO   ', atencao: 'ATENÇÃO', info: 'INFO   ' };
+    const lines: string[] = [];
+    for (const f of findings) {
+        lines.push(`${f.count === 0 ? 'OK     ' : label[f.severity]}  ${f.title}: ${f.count}`);
+        if (f.count > 0) {
+            lines.push(`          ${f.explanation}`);
+            for (const s of f.samples.slice(0, 5)) lines.push(`          - ${JSON.stringify(s)}`);
+            if (f.count > 5) lines.push(`          ... e mais ${f.count - 5} (veja o relatório completo com --json)`);
+        }
+    }
+    return lines.join('\n');
+}
