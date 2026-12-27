@@ -1,3 +1,4 @@
+import { withRedisLock } from "../../../../../infra/redis/redis-lock";
 import { Request, Response } from "express";
 import { IAppUserItemRepository } from "../../../../AppUser/AppUserManagement/repositories/app-user-item-repository";
 import { IOfflineTokenHistoryRepository } from "../../repositories/offline-tokens-history.repository";
@@ -38,7 +39,8 @@ export class ActivateTokensOfflineController {
         this.offlineTokenHistoryRepository
       );
 
-      const result = await usecase.execute(input); // Passa o DTO construído
+      // Mesma trava da sincronização: toque duplo em "Ativar" gerava 10 tokens ativos.
+      const result = await withRedisLock(`offline-tokens:${req.appUser.user_info_uuid}`, () => usecase.execute(input));
 
       // 3. Retornar sucesso
       return res.status(201).json(result);

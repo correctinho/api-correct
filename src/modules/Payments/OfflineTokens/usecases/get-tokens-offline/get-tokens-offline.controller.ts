@@ -1,3 +1,4 @@
+import { withRedisLock } from "../../../../../infra/redis/redis-lock";
 import { Request, Response } from "express";
 import { CustomError } from "../../../../../errors/custom.error";
 import { IOfflineTokenRepository } from "../../repositories/offline-tokens.repository";
@@ -20,7 +21,8 @@ export class GetTokensOfflineController {
                 this.offlineTokenHistoryRepository
             )
 
-            const result = await usecase.execute(data);
+            // Um usuário por vez: duas sincronizações simultâneas repunham o lote em duplicidade (ou falhavam).
+            const result = await withRedisLock(`offline-tokens:${req.appUser.user_info_uuid}`, () => usecase.execute(data));
             return res.status(200).json(result);
         }catch(err: any){
             console.log({err})

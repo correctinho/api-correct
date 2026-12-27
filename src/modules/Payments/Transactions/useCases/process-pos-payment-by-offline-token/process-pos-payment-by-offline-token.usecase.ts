@@ -129,7 +129,7 @@ export class ProcessPOSTransactionWithOfflineTokenUsecase {
         });
 
         sseDisconnect(transactionEntity.uuid.uuid);
-        throw new CustomError(errorMessage, err.status || 500);
+        throw new CustomError(errorMessage, err.statusCode || err.status || 500);
       }
     } else {
       // Regra de negócio: Tokens offline não são suportados para itens pós-pagos

@@ -26,25 +26,24 @@ export class ReleasePartnerCreditsJob implements ICronJob {
         const result: ReleasePartnerCreditsResult = { settled: 0, skipped: 0, failed: 0, total_amount_cents: 0 };
 
         // Repete em lotes até esvaziar (com teto de segurança), para um dia de muito vencimento não atrasar as lojas.
+        // Créditos que falharam ficam de fora das próximas rodadas: não são repetidos nem ocupam o lote dos saudáveis.
+        const failedUuids: string[] = [];
         for (let round = 0; round < ReleasePartnerCreditsJob.MAX_ROUNDS; round++) {
             const due = await prismaClient.partnerCredit.findMany({
-                where: { status: 'PENDING', availability_date: { lte: now } },
+                where: { status: 'PENDING', availability_date: { lte: now }, ...(failedUuids.length ? { uuid: { notIn: failedUuids } } : {}) },
                 select: { uuid: true },
                 orderBy: { availability_date: 'asc' },
                 take: ReleasePartnerCreditsJob.BATCH_SIZE,
             });
             if (due.length === 0) break;
-            const failedBefore = result.failed;
-            await this.processBatch(due, now, result);
-            // Se o lote inteiro falhou, repetir só traria os mesmos créditos: para.
-            if (result.failed - failedBefore === due.length) break;
+            await this.processBatch(due, now, result, failedUuids);
         }
 
         console.log(`[${this.name}] Liquidados: ${result.settled}, ignorados: ${result.skipped}, falhas: ${result.failed}, total: ${result.total_amount_cents} centavos.`);
         return result;
     }
 
-    private async processBatch(due: { uuid: string }[], now: Date, result: ReleasePartnerCreditsResult): Promise<void> {
+    private async processBatch(due: { uuid: string }[], now: Date, result: ReleasePartnerCreditsResult, failedUuids: string[]): Promise<void> {
         for (const { uuid } of due) {
             try {
                 const moved = await this.settleOne(uuid, now);
@@ -55,6 +54,7 @@ export class ReleasePartnerCreditsJob implements ICronJob {
                 }
             } catch (err: any) {
                 result.failed++;
+                failedUuids.push(uuid);
                 console.error(`[${this.name}] Falha ao liquidar o crédito ${uuid}:`, err?.message);
             }
         }
