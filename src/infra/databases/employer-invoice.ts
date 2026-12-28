@@ -30,7 +30,7 @@ export interface InvoiceLineData {
  * carteira do empregador + benefício, status aprovado, data da venda dentro do período (texto no formato das vendas).
  */
 export async function findInvoiceableSales(
-    db: Pick<PrismaClient, 'transactions'>,
+    db: Pick<PrismaClient, 'transactions' | 'ecommerceOrderCustody'>,
     businessInfoUuid: string,
     itemUuid: string,
     startDate: string,
@@ -40,11 +40,14 @@ export async function findInvoiceableSales(
         where: {
             UserItem: { business_info_uuid: businessInfoUuid, item_uuid: itemUuid },
             created_at: { gte: startDate, lte: endDate },
-            status: 'success',
+            // 'pending' entra quando é pedido de e-commerce com o dinheiro retido (custódia HELD): o limite do colaborador
+            // já foi usado na compra, e a venda só vira aprovada na entrega, às vezes depois do fechamento do ciclo.
+            status: { in: ['success', 'pending'] },
         },
         orderBy: [{ created_at: 'asc' }, { uuid: 'asc' }],
         select: {
             uuid: true,
+            status: true,
             net_price: true,
             created_at: true,
             BusinessInfo: { select: { fantasy_name: true } },
@@ -64,8 +67,17 @@ export async function findInvoiceableSales(
         },
     });
 
+    const pendingUuids = sales.filter((s) => s.status === 'pending').map((s) => s.uuid);
+    const held = new Set(
+        pendingUuids.length === 0 ? [] : (await db.ecommerceOrderCustody.findMany({
+            where: { transaction_uuid: { in: pendingUuids }, status: 'HELD' },
+            select: { transaction_uuid: true },
+        })).map((c) => c.transaction_uuid)
+    );
+
     const lines: InvoiceLineData[] = [];
     for (const sale of sales) {
+        if (sale.status === 'pending' && !held.has(sale.uuid)) continue; // pendente sem dinheiro retido: o limite não foi usado
         const user = sale.UserItem?.UserInfo;
         if (!user?.document || !(sale.net_price > 0)) continue; // sem colaborador identificado não há a quem cobrar
         lines.push({
@@ -108,10 +120,10 @@ export async function createInvoiceWithLines(db: PrismaClient, data: NewInvoiceD
         if (existing) return { created: false as const, invoiceUuid: existing.uuid, totalAmount: 0, lineCount: 0, skippedAlreadyBilled: 0 };
 
         // Corrida com o estorno: vendas lidas antes do lock podem já ter sido estornadas. Trava as linhas das vendas
-        // (o estorno também as atualiza) e só cobra as que continuam aprovadas.
+        // (o estorno também as atualiza) e só cobra as que continuam aprovadas ou retidas em pedido ativo.
         const stillApproved = new Set(
             (await tx.$queryRaw<{ uuid: string }[]>(
-                Prisma.sql`SELECT uuid FROM transactions WHERE uuid IN (${Prisma.join(lines.length ? lines.map((l) => l.transaction_uuid) : [''])}) AND status = 'success' FOR UPDATE`
+                Prisma.sql`SELECT uuid FROM transactions WHERE uuid IN (${Prisma.join(lines.length ? lines.map((l) => l.transaction_uuid) : [''])}) AND (status = 'success' OR (status = 'pending' AND EXISTS (SELECT 1 FROM ecommerce_order_custody c WHERE c.transaction_uuid = transactions.uuid AND c.status = 'HELD'))) FOR UPDATE`
             )).map((r) => r.uuid)
         );
         lines = lines.filter((l) => stillApproved.has(l.transaction_uuid));

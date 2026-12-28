@@ -1,5 +1,5 @@
-import { PrismaClient } from '@prisma/client';
 import { CustomError } from '../../../../errors/custom.error';
+import { IInvoicesRepository } from '../../domain/interfaces/invoices-repository.interface';
 
 // Relatório de uma fatura do empregador. É a ÚNICA fonte para o admin da Correct e para o RH:
 // JSON, CSV e PDF saem destes mesmos dados (as linhas gravadas na hora da fatura), então o valor nunca diverge.
@@ -47,17 +47,11 @@ export interface InvoiceReport {
 }
 
 export class GetInvoiceReportUsecase {
-    constructor(private db: Pick<PrismaClient, 'employerInvoice'>) {}
+    constructor(private invoicesRepository: IInvoicesRepository) {}
 
     /** `restrictToBusinessUuid`: o RH só enxerga faturas da própria empresa (o admin da Correct passa sem restrição). */
     async execute(invoiceUuid: string, restrictToBusinessUuid?: string): Promise<InvoiceReport> {
-        const invoice = await this.db.employerInvoice.findUnique({
-            where: { uuid: invoiceUuid },
-            include: {
-                BusinessInfo: { select: { fantasy_name: true, document: true, timezone: true } },
-                Lines: { orderBy: [{ employee_name: 'asc' }, { sold_at: 'asc' }, { uuid: 'asc' }] },
-            },
-        });
+        const invoice = await this.invoicesRepository.findWithLinesById(invoiceUuid);
         // Mesma resposta para "não existe" e "é de outra empresa": não revela que a fatura existe.
         if (!invoice || (restrictToBusinessUuid !== undefined && invoice.business_info_uuid !== restrictToBusinessUuid)) {
             throw new CustomError('Fatura não encontrada.', 404);

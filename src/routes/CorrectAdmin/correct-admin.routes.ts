@@ -10,9 +10,7 @@ import { Router } from "express";
 import { createCorrectAdminController } from "../../modules/CorrectAdmin/useCases/create-correct-admin";
 import { authAdminController } from "../../modules/CorrectAdmin/useCases/authenticate-admin";
 import { correctIsAuth } from "../../infra/shared/middlewares/CorrectAdmin/correct-admin-auth.middleware";
-import { GetInvoiceReportUsecase } from "../../modules/Invoices/application/usecases/get-invoice-report.usecase";
-import { InvoiceReportController } from "../../modules/Invoices/presentation/controllers/invoice-report.controller";
-import { prismaClient } from "../../infra/databases/prisma.config";
+import { adminInvoiceReportController } from "../../modules/Invoices/presentation";
 import { requireCorrectAdmin } from "../../infra/shared/middlewares/CorrectAdmin/require-correct-admin.middleware";
 import { manageCorrectUsersController } from "../../modules/CorrectAdmin/useCases/manage-correct-users";
 import { findCorrectAdminController } from "../../modules/CorrectAdmin/useCases/find-correct-admin";
@@ -132,7 +130,6 @@ correctAdminRouter.get("/admin/invoices", correctIsAuth, requireCorrectAdmin, as
 })
 
 // invoice report: JSON, CSV and PDF read the same saved lines the employer sees
-const adminInvoiceReportController = new InvoiceReportController(new GetInvoiceReportUsecase(prismaClient), "admin");
 correctAdminRouter.get("/admin/invoices/:uuid", correctIsAuth, requireCorrectAdmin, (req, res) => adminInvoiceReportController.json(req, res))
 correctAdminRouter.get("/admin/invoices/:uuid/export.csv", correctIsAuth, requireCorrectAdmin, (req, res) => adminInvoiceReportController.csv(req, res))
 correctAdminRouter.get("/admin/invoices/:uuid/export.pdf", correctIsAuth, requireCorrectAdmin, (req, res) => adminInvoiceReportController.pdf(req, res))

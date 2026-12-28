@@ -6,6 +6,7 @@ import { createTestBusinessInfo } from '../helpers/test-factories';
 import { JWTToken } from '../../../infra/shared/crypto/token/CorrectAdmin/jwt.token';
 import { CompanyAdminJWToken } from '../../../infra/shared/crypto/token/CompanyAdmin/jwt.token';
 import { buildInvoiceCsv, buildInvoiceHtml, csvCell } from '../../../modules/Invoices/application/invoice-report-formats';
+import { InvoicesPrismaRepository } from '../../../modules/Invoices/infra/databases/prisma/repositories/invoices.prisma.repository';
 import { GetInvoiceReportUsecase } from '../../../modules/Invoices/application/usecases/get-invoice-report.usecase';
 import { runReconciliation } from '../../../modules/Payments/Reconciliation/reconciliation-report';
 
@@ -66,7 +67,7 @@ describe('E2E - Relatório da fatura (JSON, CSV e PDF)', () => {
         });
         it('usuário de empresa sem empresa identificada não vê nada (falha fechada, nunca libera tudo)', async () => {
             const { InvoiceReportController } = await import('../../../modules/Invoices/presentation/controllers/invoice-report.controller');
-            const controller = new InvoiceReportController(new GetInvoiceReportUsecase(prismaClient), 'company');
+            const controller = new InvoiceReportController(new GetInvoiceReportUsecase(new InvoicesPrismaRepository()), 'company');
             for (const companyUser of [undefined, { businessInfoUuid: '' }, { businessInfoUuid: undefined }]) {
                 const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), setHeader: jest.fn(), send: jest.fn() };
                 await controller.json({ params: { uuid: ids.invoice }, query: {}, companyUser } as any, res);
@@ -107,7 +108,7 @@ describe('E2E - Relatório da fatura (JSON, CSV e PDF)', () => {
 
     describe('formato do CSV (Excel brasileiro)', () => {
         let report: any;
-        beforeAll(async () => { report = await new GetInvoiceReportUsecase(prismaClient).execute(ids.invoice); });
+        beforeAll(async () => { report = await new GetInvoiceReportUsecase(new InvoicesPrismaRepository()).execute(ids.invoice); });
 
         it('resumo: BOM, ponto e vírgula, vírgula decimal, uma linha por colaborador e total', () => {
             const csv = buildInvoiceCsv(report, 'resumo');
@@ -137,7 +138,7 @@ describe('E2E - Relatório da fatura (JSON, CSV e PDF)', () => {
 
     describe('demonstrativo (HTML que vira PDF)', () => {
         it('traz total, ciclo, resumo, aviso de estorno e escapa o texto vindo do banco', async () => {
-            const report = await new GetInvoiceReportUsecase(prismaClient).execute(ids.invoice);
+            const report = await new GetInvoiceReportUsecase(new InvoicesPrismaRepository()).execute(ids.invoice);
             const html = buildInvoiceHtml(report);
             expect(html).toContain('Demonstrativo da fatura 05/2026');
             expect(html).toContain('Padaria &quot;Pão &amp; Cia&quot;');

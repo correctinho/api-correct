@@ -228,6 +228,69 @@ describe('E2E - Fatura do empregador com linhas e estorno depois do fechamento',
             }
         });
 
+        describe('pedido de e-commerce com fundos retidos (status pendente) no fechamento do ciclo', () => {
+            // O limite do colaborador já foi usado na compra; a venda só vira "aprovada" na entrega, depois do fechamento.
+            async function heldOrderSale(net: number, custody: 'HELD' | 'RELEASED' | 'REFUNDED' | null, createdAt = '2026-04-10T10:00:00') {
+                const tx = await sale(ids.anaItemA, createdAt, net);
+                await prismaClient.transactions.update({ where: { uuid: tx }, data: { status: 'pending', paid_at: null } });
+                const order = await prismaClient.ecommerceOrder.create({ data: { user_info_uuid: ids.ana, business_info_uuid: storeId, transaction_uuid: tx, status: 'AWAITING_STORE_CONFIRMATION', total_items_amount: net, freight_amount: 0 } as any });
+                orders.push(order.uuid);
+                if (custody) await prismaClient.ecommerceOrderCustody.create({ data: { ecommerce_order_uuid: order.uuid, transaction_uuid: tx, user_item_uuid: ids.anaItemA, amount_held: net, status: custody } });
+                return tx;
+            }
+            const orders: string[] = [];
+            afterEach(async () => {
+                await prismaClient.ecommerceOrderCustody.deleteMany({ where: { ecommerce_order_uuid: { in: orders } } });
+                await prismaClient.ecommerceOrder.deleteMany({ where: { uuid: { in: orders } } });
+                orders.length = 0;
+            });
+
+            it('venda retida (custódia HELD) dentro do ciclo é cobrada, pelo valor total debitado', async () => {
+                const held = await heldOrderSale(4000, 'HELD');
+                await generateEmployerInvoicesJob.execute(RUN_AT);
+                const inv = (await invoices())[0];
+                expect(inv.total_amount).toBe(4000);
+                expect(inv.Lines.map((l) => l.transaction_uuid)).toEqual([held]);
+            });
+
+            it('depois de cobrada, a entrega (venda vira aprovada) não cobra de novo, e o cancelamento devolve na carteira Correct', async () => {
+                const held = await heldOrderSale(4000, 'HELD');
+                await generateEmployerInvoicesJob.execute(RUN_AT);
+                await prismaClient.transactions.update({ where: { uuid: held }, data: { status: 'success' } });
+                await prismaClient.ecommerceOrderCustody.updateMany({ where: { transaction_uuid: held }, data: { status: 'RELEASED' } });
+                await generateEmployerInvoicesJob.execute(new Date('2026-06-05T06:00:00Z')); // ciclo seguinte
+                expect((await invoices()).flatMap((i) => i.Lines).filter((l) => l.transaction_uuid === held)).toHaveLength(1);
+                expect((await invoices())).toHaveLength(1);
+            });
+
+            it('pedido retido que depois é cancelado (venda faturada): valor volta na carteira Correct, limite intacto', async () => {
+                const held = await heldOrderSale(4000, 'HELD');
+                await generateEmployerInvoicesJob.execute(RUN_AT);
+                await prismaClient.userItem.update({ where: { uuid: ids.anaWallet }, data: { balance: 0 } });
+                const { refundOrder } = await import('../../../modules/Ecommerce/Orders/services/order-settlement');
+                const orderUuid = orders[0];
+                await prismaClient.$transaction((t) => refundOrder(t, orderUuid, 'STORE_REJECTED' as any));
+                expect(await prismaClient.userItem.findUnique({ where: { uuid: ids.anaWallet } }).then((w) => w!.balance)).toBe(4000);
+                expect(await prismaClient.userItem.findUnique({ where: { uuid: ids.anaItemA } }).then((w) => w!.balance)).toBe(50_000);
+                const line = await prismaClient.employerInvoiceLine.findUnique({ where: { transaction_uuid: held } });
+                expect(line).toMatchObject({ refunded_amount: 4000 });
+            });
+
+            it('pendente SEM custódia, ou com custódia já devolvida, não é cobrada (o limite não está comprometido)', async () => {
+                await heldOrderSale(1000, null, '2026-04-11T10:00:00');
+                await heldOrderSale(2000, 'REFUNDED', '2026-04-12T10:00:00');
+                await generateEmployerInvoicesJob.execute(RUN_AT);
+                expect(await invoices()).toHaveLength(0);
+            });
+
+            it('usuário avulso (sem empregador, só a carteira Correct) nunca entra na fatura', async () => {
+                const tx = await sale(ids.anaWallet, '2026-04-10T10:00:00', 7000); // compra paga com a carteira Correct
+                await generateEmployerInvoicesJob.execute(RUN_AT);
+                expect(await invoices()).toHaveLength(0);
+                expect(await prismaClient.employerInvoiceLine.count({ where: { transaction_uuid: tx } })).toBe(0);
+            });
+        });
+
         it('sem vendas no ciclo não gera fatura', async () => {
             await generateEmployerInvoicesJob.execute(RUN_AT);
             expect(await invoices()).toHaveLength(0);

@@ -175,6 +175,8 @@ Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferi
 
 **Estorno depois do fechamento.** Se a venda tem linha de fatura, o valor volta na carteira pessoal "Correct" do colaborador (com extrato `REFUND_RECEIVED`), a linha é marcada (`refunded_at`, `refunded_amount`), a fatura não muda e o limite pós-pago não é restaurado (o ciclo já fechou e o limite já foi renovado). Sem linha de fatura, o estorno devolve ao limite, como antes. Vale para o estorno de venda da loja e para o cancelamento de pedido do e-commerce.
 
+**Pedido de e-commerce com dinheiro retido.** A venda fica `pending` com custódia `HELD` até a entrega, e o limite do colaborador já foi usado na compra. Ela é cobrada na fatura do ciclo da compra (pelo valor total debitado, frete incluso), mesmo ainda pendente; se for entregue depois, não é cobrada de novo; se for cancelada depois, o valor volta na carteira Correct. Venda `pending` sem custódia `HELD` não é cobrada. Só entra em fatura o que foi pago com benefício pós-pago de empregador: usuário avulso (só carteira Correct) nunca entra.
+
 **Renovação de limite.** Só roda quando a fatura do ciclo é criada, não em reexecuções do mesmo ciclo. Ainda grava o saldo absoluto (item 9 da seção 7).
 
 **Relatório da fatura.** `GET /admin/invoices/:uuid[/export.csv|/export.pdf]` (só administrador da Correct) e `GET /business/invoices/:uuid[...]` (só a própria empresa; fatura de outra empresa responde 404; sem empresa identificada no login, 403). Mesmos dados nas duas pontas. CSV `?tipo=resumo|detalhe` (Excel brasileiro). PDF por Chromium sem tela; localmente use `PDF_CHROME_PATH`.
@@ -185,7 +187,6 @@ Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferi
 
 **Pendências conhecidas.**
 - Faturas geradas antes desta mudança não têm linhas (sem backfill); na produção ainda não havia, mas a verificação de total acusaria qualquer uma que exista.
-- Venda de e-commerce com `status pending` no fechamento do ciclo (fundos retidos) nunca entra em fatura, porque o filtro é por `created_at` e só `success` é cobrado. Comportamento anterior, a definir.
 - A tela ao vivo de consumo do RH (`get-postpaid-consumption`) exclui vendas estornadas e pode ficar abaixo da fatura depois de um estorno pós-fechamento; o relatório da fatura é a referência.
 - Quem pode baixar o relatório: hoje qualquer usuário da empresa (sem `requireRole`), igual à listagem de faturas. Decisão de produto.
 - Saque do saldo da carteira Correct não é automatizado.

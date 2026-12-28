@@ -1,10 +1,20 @@
 import { CustomError } from "../../../../../../errors/custom.error";
 import { prismaClient } from "../../../../../../infra/databases/prisma.config";
-import { IInvoicesRepository } from "../../../../domain/interfaces/invoices-repository.interface";
+import { IInvoicesRepository, InvoiceWithLines } from "../../../../domain/interfaces/invoices-repository.interface";
 import { ListInvoicesInputDTO } from "../../../../application/dtos/list-invoices.dto";
 import { EmployerInvoice, InvoiceStatus } from "@prisma/client";
 
 export class InvoicesPrismaRepository implements IInvoicesRepository {
+  async findWithLinesById(uuid: string): Promise<InvoiceWithLines | null> {
+    return prismaClient.employerInvoice.findUnique({
+      where: { uuid },
+      include: {
+        BusinessInfo: { select: { fantasy_name: true, document: true, timezone: true } },
+        Lines: { orderBy: [{ employee_name: 'asc' }, { sold_at: 'asc' }, { uuid: 'asc' }] },
+      },
+    });
+  }
+
   async listInvoices(filters: ListInvoicesInputDTO): Promise<{ data: any[]; count: number }> {
     const { page, limit, status, business_info_uuid, reference_month, search } = filters;
 
