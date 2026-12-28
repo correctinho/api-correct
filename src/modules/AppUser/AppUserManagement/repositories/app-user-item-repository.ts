@@ -22,7 +22,15 @@ export type AppUserItemWithDetails = AppUserItemEntity & {
     BenefitGroups?: {
         group_name: string;
     };
+    // Pós-pago, em centavos: limite vigente neste ciclo (ou o do grupo, se ainda não definido) e redução agendada para o próximo ciclo
+    current_limit?: number | null;
+    next_cycle_limit?: number | null;
 }
+
+// Resumo da ativação/alteração de limite em lote: ativados (primeira ativação ou reativação), limites aumentados (já valem),
+// reduções agendadas (valem no próximo ciclo), reduções agendadas canceladas e sem alteração.
+// As categorias não são exclusivas: reativar um bloqueado com limite novo conta em 'activated' e também na do limite.
+export type ActivateManyResult = { activated: number; increased: number; scheduled: number; scheduleCancelled: number; unchanged: number };
 
 export interface IAppUserItemRepository extends RepositoryInterface<AppUserItemEntity>{
   findByItemUuidAndUserInfo(userInfoId: string, itemId: string):Promise<AppUserItemEntity | null>
@@ -50,7 +58,7 @@ export interface IAppUserItemRepository extends RepositoryInterface<AppUserItemE
     business_info_uuid: string,
     item_uuid: string,
     users: { user_info_uuid: string, custom_value?: number }[]
-): Promise<number>
+): Promise<ActivateManyResult>
   findAllByItemAndBusinessPaginated(
         params: InputListCollaboratorsRepoDTO
     ): Promise<{ items: AppUserItemWithDetails[]; total: number }>;

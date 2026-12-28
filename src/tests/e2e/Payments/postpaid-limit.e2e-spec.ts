@@ -163,6 +163,32 @@ describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo cicl
         });
     });
 
+    describe('o que a tela do RH enxerga', () => {
+        const list = () => request(app).get(`/business/item/details/${ids.item}/collaborators?page=1&limit=50`).set(auth(token));
+
+        it('a lista traz o limite vigente (ou o do grupo, se ainda não definido) e a redução agendada, em centavos', async () => {
+            await limit(ids.anaItem, 40_000); // agenda redução
+            const res = await list();
+            expect(res.status).toBe(200);
+            const byUser = (uuid: string) => res.body.collaborators.find((c: any) => c.user_info_uuid === uuid);
+            expect(byUser(ids.ana)).toMatchObject({ current_limit: 50_000, next_cycle_limit: 40_000, balance: 200 }); // balance em reais
+            expect(byUser(ids.dani)).toMatchObject({ current_limit: 50_000, next_cycle_limit: null }); // sem limite próprio: usa o do grupo
+        });
+
+        it('o lote devolve o resumo do que aconteceu (ativados, aumentos, reduções agendadas, sem alteração)', async () => {
+            const res = await request(app).patch('/user-item/activate/batch').set(auth(token)).send({
+                item_uuid: ids.item,
+                users: [
+                    { user_info_uuid: ids.ana, custom_value: 800 },   // aumento (ativa)
+                    { user_info_uuid: ids.dani, custom_value: 300 },  // redução (agendada)
+                    { user_info_uuid: ids.bruno, custom_value: 500 }, // inativo: primeira ativação
+                ],
+            });
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual({ activated: 1, increased: 1, scheduled: 1, scheduleCancelled: 0, unchanged: 0 });
+        });
+    });
+
     describe('virada do ciclo', () => {
         const rollover = () => new PostpaidRolloverUsecase(new TransactionOrderPrismaRepository()).execute({ employer_item_details_uuid: ids.detail });
 

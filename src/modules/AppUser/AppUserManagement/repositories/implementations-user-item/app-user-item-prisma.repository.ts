@@ -8,7 +8,7 @@ import {
     AppUserItemProps,
 } from '../../entities/app-user-item.entity';
 import { OutputFindAllAppUserItemsDTO } from '../../usecases/UserItem/find-all-by-employer/dto/find-user-item.dto';
-import { AppUserItemWithDetails, IAppUserItemRepository, InputListCollaboratorsRepoDTO } from '../app-user-item-repository';
+import { ActivateManyResult, AppUserItemWithDetails, IAppUserItemRepository, InputListCollaboratorsRepoDTO } from '../app-user-item-repository';
 import { newDateF } from '../../../../../utils/date';
 import { CustomError } from '../../../../../errors/custom.error';
 
@@ -637,7 +637,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
         business_info_uuid: string,
         item_uuid: string,
         users: { user_info_uuid: string, custom_value?: number }[]
-    ): Promise<number> {
+    ): Promise<ActivateManyResult> {
         const user_uuids = users.map(u => u.user_info_uuid);
         return await prismaClient.$transaction(async (tx) => {
             const itemsToActivate = await tx.userItem.findMany({
@@ -659,9 +659,10 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
             });
 
 
-            if (itemsToActivate.length === 0) return 0;
+            if (itemsToActivate.length === 0) return { activated: 0, increased: 0, scheduled: 0, scheduleCancelled: 0, unchanged: 0 };
 
-            let updatedCount = 0;
+            const result: ActivateManyResult = { activated: 0, increased: 0, scheduled: 0, scheduleCancelled: 0, unchanged: 0 };
+            const countLimit = (r: { outcome: string }) => { if (r.outcome === 'increased') result.increased++; else if (r.outcome === 'scheduled') result.scheduled++; else if (r.outcome === 'schedule_cancelled') result.scheduleCancelled++; else result.unchanged++; };
 
             for (const item of itemsToActivate) {
                 const isPostpaid = item.Item?.item_category === 'pos_pago';
@@ -673,8 +674,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                     // Pré-pago ativo não é afetado. Pós-pago ativo só muda se vier um novo limite
                     // (aumento vale na hora; redução fica para o próximo ciclo).
                     if (isPostpaid && customCents !== undefined) {
-                        await changePostpaidLimit(tx, { userItemUuid: item.uuid, businessInfoUuid: business_info_uuid, newLimit: customCents });
-                        updatedCount++;
+                        countLimit(await changePostpaidLimit(tx, { userItemUuid: item.uuid, businessInfoUuid: business_info_uuid, newLimit: customCents }));
                     }
                     continue;
                 }
@@ -692,13 +692,13 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                     }
                 } else if (isPostpaid && customCents !== undefined) {
                     // Reativação de benefício bloqueado: mantém o consumo do ciclo; só ajusta se vier novo limite.
-                    await changePostpaidLimit(tx, { userItemUuid: item.uuid, businessInfoUuid: business_info_uuid, newLimit: customCents });
+                    countLimit(await changePostpaidLimit(tx, { userItemUuid: item.uuid, businessInfoUuid: business_info_uuid, newLimit: customCents }));
                 }
 
-                updatedCount++;
+                result.activated++;
             }
 
-            return updatedCount;
+            return result;
         });
     }
 
@@ -852,6 +852,10 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                 group_value: entity.group_value,
                 group_is_default: entity.group_is_default,
                 img_url: entity.img_url,
+
+                // Limite do pós-pago (centavos): vigente (ou o do grupo, se ainda não definido) e redução agendada
+                current_limit: item.cycle_limit ?? item.BenefitGroups?.value ?? null,
+                next_cycle_limit: item.next_cycle_limit ?? null,
 
                 // Datas e Motivos
                 blocked_at: entity.blocked_at,

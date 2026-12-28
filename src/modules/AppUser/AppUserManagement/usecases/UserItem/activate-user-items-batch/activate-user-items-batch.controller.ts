@@ -18,13 +18,13 @@ export class ActivateUserItemsBatchController{
 
             const mappedUsers = users || (user_info_uuids || []).map((id: string) => ({ user_info_uuid: id }));
 
-            await usecase.execute({
+            const result = await usecase.execute({
                 business_info_uuid,
                 item_uuid,
                 users: mappedUsers
             });
 
-            return res.status(200).send();
+            return res.status(200).json(result);
         }catch(err: any){
             console.log(err);
             return res.status(err.statusCode || 500).json({

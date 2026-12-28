@@ -38,6 +38,8 @@ export class ListCollaboratorsByBenefitUsecase {
             group_value: userItem.BenefitGroups?.value || 0,
             
             balance: userItem.balance, 
+            current_limit: userItem.current_limit ?? null,
+            next_cycle_limit: userItem.next_cycle_limit ?? null,
             admitted_at: userItem.created_at 
         }));
         // 3. Monta o Retorno com Meta (Correção aqui)
