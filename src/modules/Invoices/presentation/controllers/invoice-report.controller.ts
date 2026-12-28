@@ -26,7 +26,7 @@ export class InvoiceReportController {
         try {
             return res.status(200).json(await this.usecase.execute(req.params.uuid, this.restrict(req)));
         } catch (err: any) {
-            return res.status(err.statusCode || 500).json({ error: err.message || 'Erro interno' });
+            return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Erro interno' });
         }
     }
 
@@ -38,7 +38,7 @@ export class InvoiceReportController {
             res.setHeader('Content-Disposition', `attachment; filename="${this.fileName(report, 'csv', kind)}"`);
             return res.status(200).send(buildInvoiceCsv(report, kind));
         } catch (err: any) {
-            return res.status(err.statusCode || 500).json({ error: err.message || 'Erro interno' });
+            return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Erro interno' });
         }
     }
 

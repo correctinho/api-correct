@@ -19,6 +19,7 @@ export class ListInvoicesUsecase {
       uuid: invoice.uuid,
       business_info_uuid: invoice.business_info_uuid,
       fantasy_name: invoice.BusinessInfo?.fantasy_name || "",
+      timezone: invoice.BusinessInfo?.timezone || "America/Campo_Grande",
       reference_month: invoice.reference_month,
       cycle_start_date: invoice.cycle_start_date,
       cycle_end_date: invoice.cycle_end_date,

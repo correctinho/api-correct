@@ -21,6 +21,7 @@ export interface InvoiceOutput {
   uuid: string;
   business_info_uuid: string;
   fantasy_name: string;
+  timezone: string; // Fuso da empresa: as datas do ciclo/vencimento são exibidas nele
   reference_month: string;
   cycle_start_date: Date;
   cycle_end_date: Date;

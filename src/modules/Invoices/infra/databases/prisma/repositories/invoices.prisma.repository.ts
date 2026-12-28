@@ -49,6 +49,7 @@ export class InvoicesPrismaRepository implements IInvoicesRepository {
           BusinessInfo: {
             select: {
               fantasy_name: true,
+              timezone: true,
             },
           },
         },

@@ -1,3 +1,4 @@
+import { requireRole } from "../../infra/shared/middlewares/CompanyAdmin/role.middleware";
 import { companyInvoiceReportController } from "../../modules/Invoices/presentation";
 import { getEmployerInvoicesController } from "../../modules/Company/BusinessItemsDetails/usecases/BusinessPostPaidItemsManagement/get-employer-invoices";
 import { listAllRechargeOrdersController } from "../../modules/Company/BusinessItemsDetails/usecases/BusinessPrePaidItemsManagement/list-all-recharge-orders";
@@ -130,11 +131,11 @@ businessItemDetailsRouter.post("/internal/webhooks/postpaid-rollover", ensureApi
 })
 
 // List Employer Invoices
-businessItemDetailsRouter.get("/business/invoices", companyIsAuth, async (request, response) => {
+businessItemDetailsRouter.get("/business/invoices", companyIsAuth, requireRole(["finances"]), async (request, response) => {
     await getEmployerInvoicesController.handle(request, response);
 });
 
-// Employer invoice report (same data as the Correct admin sees), limited to the logged company
-businessItemDetailsRouter.get("/business/invoices/:uuid", companyIsAuth, (req, res) => companyInvoiceReportController.json(req, res));
-businessItemDetailsRouter.get("/business/invoices/:uuid/export.csv", companyIsAuth, (req, res) => companyInvoiceReportController.csv(req, res));
-businessItemDetailsRouter.get("/business/invoices/:uuid/export.pdf", companyIsAuth, (req, res) => companyInvoiceReportController.pdf(req, res));
+// Employer invoice report (same data as the Correct admin sees), limited to the logged company and to admin/finances users
+businessItemDetailsRouter.get("/business/invoices/:uuid", companyIsAuth, requireRole(["finances"]), (req, res) => companyInvoiceReportController.json(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/export.csv", companyIsAuth, requireRole(["finances"]), (req, res) => companyInvoiceReportController.csv(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/export.pdf", companyIsAuth, requireRole(["finances"]), (req, res) => companyInvoiceReportController.pdf(req, res));

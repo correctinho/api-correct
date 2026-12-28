@@ -15,9 +15,9 @@ const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 const now = () => new Date().toISOString();
 
 describe('E2E - Relatório da fatura (JSON, CSV e PDF)', () => {
-    const ids = { admin: uuidV4(), seller: uuidV4(), userA: uuidV4(), userB: uuidV4(), rhA: uuidV4(), rhB: uuidV4(), invoice: uuidV4(), otherInvoice: uuidV4() };
+    const ids = { finUser: uuidV4(), mktUser: uuidV4(), admin: uuidV4(), seller: uuidV4(), userA: uuidV4(), userB: uuidV4(), rhA: uuidV4(), rhB: uuidV4(), invoice: uuidV4(), otherInvoice: uuidV4() };
     let employerA: string; let employerB: string;
-    let adminToken: string; let sellerToken: string; let rhToken: string; let rhOtherToken: string;
+    let finToken: string; let mktToken: string; let adminToken: string; let sellerToken: string; let rhToken: string; let rhOtherToken: string;
     const txs: string[] = [uuidV4(), uuidV4(), uuidV4(), uuidV4()];
 
     beforeAll(async () => {
@@ -30,6 +30,12 @@ describe('E2E - Relatório da fatura (JSON, CSV e PDF)', () => {
         for (const [uuid, biz] of [[ids.rhA, employerA], [ids.rhB, employerB]]) {
             await prismaClient.businessUser.create({ data: { uuid, business_info_uuid: biz, name: 'RH', user_name: `rh_${uuid.slice(0, 8)}`, email: `rh-${uuid}@t.com`, password: 'h', is_admin: true, permissions: ['all'], status: 'active' } as any });
         }
+        // Usuários comuns da mesma empresa: um com permissão de finanças e outro só de marketing (sem admin, sem "all").
+        for (const [uuid, perms] of [[ids.finUser, ['finances']], [ids.mktUser, ['marketing']]] as const) {
+            await prismaClient.businessUser.create({ data: { uuid, business_info_uuid: employerA, name: 'Comum', user_name: `cm_${uuid.slice(0, 8)}`, email: `cm-${uuid}@t.com`, password: 'h', is_admin: false, permissions: [...perms], status: 'active' } as any });
+        }
+        finToken = new CompanyAdminJWToken().create({ uuid: { uuid: ids.finUser }, business_info_uuid: { uuid: employerA } } as any);
+        mktToken = new CompanyAdminJWToken().create({ uuid: { uuid: ids.mktUser }, business_info_uuid: { uuid: employerA } } as any);
         rhToken = new CompanyAdminJWToken().create({ uuid: { uuid: ids.rhA }, business_info_uuid: { uuid: employerA } } as any);
         rhOtherToken = new CompanyAdminJWToken().create({ uuid: { uuid: ids.rhB }, business_info_uuid: { uuid: employerB } } as any);
 
@@ -46,7 +52,7 @@ describe('E2E - Relatório da fatura (JSON, CSV e PDF)', () => {
     afterAll(async () => {
         await prismaClient.employerInvoiceLine.deleteMany({ where: { invoice_uuid: { in: [ids.invoice, ids.otherInvoice] } } });
         await prismaClient.employerInvoice.deleteMany({ where: { uuid: { in: [ids.invoice, ids.otherInvoice] } } });
-        await prismaClient.businessUser.deleteMany({ where: { uuid: { in: [ids.rhA, ids.rhB] } } });
+        await prismaClient.businessUser.deleteMany({ where: { uuid: { in: [ids.rhA, ids.rhB, ids.finUser, ids.mktUser] } } });
         await prismaClient.correctAdmin.deleteMany({ where: { uuid: { in: [ids.admin, ids.seller] } } });
     });
 
@@ -74,6 +80,33 @@ describe('E2E - Relatório da fatura (JSON, CSV e PDF)', () => {
                 expect(res.status).toHaveBeenCalledWith(403);
                 await controller.csv({ params: { uuid: ids.invoice }, query: {}, companyUser } as any, res);
                 expect(res.send).not.toHaveBeenCalled();
+            }
+        });
+        it('só administrador da empresa e quem tem permissão de finanças vê a fatura; outros cargos levam 403', async () => {
+            for (const p of ['', '/export.csv', '/export.pdf']) {
+                expect((await request(app).get(`/business/invoices/${ids.invoice}${p}`).set(auth(mktToken))).status).toBe(403);
+            }
+            expect((await request(app).get(`/business/invoices`).set(auth(mktToken))).status).toBe(403); // a lista também
+            await prismaClient.businessUser.update({ where: { uuid: ids.mktUser }, data: { permissions: [] } });
+            expect((await request(app).get(`/business/invoices/${ids.invoice}`).set(auth(mktToken))).status).toBe(403); // sem nenhuma permissão
+            expect((await request(app).get(`/business/invoices/${ids.invoice}`).set(auth(finToken))).status).toBe(200);
+            expect((await request(app).get(`/business/invoices/${ids.invoice}/export.csv`).set(auth(finToken))).status).toBe(200);
+            expect((await request(app).get(`/business/invoices`).set(auth(finToken))).status).toBe(200);
+            expect((await request(app).get(`/business/invoices/${ids.invoice}`).set(auth(rhToken))).status).toBe(200); // administrador
+        });
+        it('a lista de faturas informa o fuso da empresa (para as telas mostrarem as datas do ciclo no fuso certo)', async () => {
+            const a = await request(app).get('/admin/invoices?limit=50').set(auth(adminToken));
+            const mine = a.body.data.find((i: any) => i.uuid === ids.invoice);
+            expect(mine.timezone).toBe('America/Campo_Grande');
+            const b = await request(app).get('/business/invoices').set(auth(rhToken));
+            expect(b.body.data[0].timezone).toBe('America/Campo_Grande');
+            // Com outro fuso na empresa, a lista acompanha (não é só o valor padrão).
+            await prismaClient.businessInfo.update({ where: { uuid: employerA }, data: { timezone: 'America/Sao_Paulo' } });
+            try {
+                const c = await request(app).get('/business/invoices').set(auth(rhToken));
+                expect(c.body.data[0].timezone).toBe('America/Sao_Paulo');
+            } finally {
+                await prismaClient.businessInfo.update({ where: { uuid: employerA }, data: { timezone: 'America/Campo_Grande' } });
             }
         });
         it('fatura inexistente: 404', async () => {
