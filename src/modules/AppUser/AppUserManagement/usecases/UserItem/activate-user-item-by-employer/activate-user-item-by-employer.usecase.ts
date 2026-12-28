@@ -154,7 +154,7 @@ export class ActivateUserItemByEmployerUsecase {
             // O saldo só entra pela primeira ativação (com extrato). Reativar um bloqueado ou trocar de grupo
             // NÃO devolve o limite: o consumo do ciclo continua contando. Limite novo = troca de limite (aumento na hora, redução no próximo ciclo).
             await this.appUserItemRepository.activateWithCredit(employeeItemEntity, {
-                creditTo: wasInactive ? wantedCents : null,
+                creditTo: wasInactive && isPostpaid ? wantedCents : null, // pré-pago nunca é creditado na ativação: o valor entra por recarga
                 cycleLimit: wasInactive && isPostpaid ? wantedCents : null,
             });
             if (!wasInactive && isPostpaid && input.custom_value !== undefined) {
@@ -173,7 +173,7 @@ export class ActivateUserItemByEmployerUsecase {
                 group_uuid: targetGroup.uuid,
                 item_name: employerItem.Item.name, // Nome do benefício
                 item_category: employerItem.Item.item_category as ItemCategory, // Categoria do benefício
-                balance: input.custom_value !== undefined ? input.custom_value : targetGroup.value, // O getter do targetGroup retorna em Reais
+                balance: employerItem.Item.item_category === 'pos_pago' ? (input.custom_value !== undefined ? input.custom_value : targetGroup.value) : 0, // Reais; pré-pago nasce sem saldo (só por recarga)
                 status: 'active' as UserItemStatus,
                 group_name: targetGroup.group_name,
                 group_value: targetGroup.value,

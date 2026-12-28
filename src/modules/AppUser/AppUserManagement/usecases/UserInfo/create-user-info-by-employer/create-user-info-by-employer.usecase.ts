@@ -58,8 +58,8 @@ export class CreateAppUserInfoByEmployerUsecase {
         item_uuid: new Uuid(employerItem.item_uuid),
         item_name: employerItem.Item.name,
         img_url: employerItem.img_url,
-        // Pós-pago nasce zerado: o limite só entra na ativação (com extrato). Os demais mantêm o comportamento anterior.
-        balance: employerItem.Item.item_category === 'pos_pago' ? 0 : group.value,
+        // Nenhum benefício nasce com saldo: pós-pago recebe o limite na ativação (com extrato); pré-pago só recebe por recarga.
+        balance: 0,
         group_uuid: new Uuid(group.uuid),
         group_name: group.group_name,
         group_value: group.value,

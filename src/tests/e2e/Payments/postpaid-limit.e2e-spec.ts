@@ -8,7 +8,9 @@ import { TransactionOrderPrismaRepository } from '../../../modules/Payments/Tran
 import { PostpaidRolloverUsecase } from '../../../modules/Company/BusinessItemsDetails/usecases/BusinessPostPaidItemsManagement/postpaid-rollover/postpaid-rollover.usecase';
 import { AppUserInfoPrismaRepository } from '../../../modules/AppUser/AppUserManagement/repositories/implementations-user-info/app-user-info-prisma.repository';
 import { findInvoiceableSales } from '../../../infra/databases/employer-invoice';
-import { debitUserItemGuarded } from '../../../infra/databases/money-guards';
+import { canUserItemSpend, debitUserItemGuarded } from '../../../infra/databases/money-guards';
+import { ProcessGracePeriodJob } from '../../../modules/CronJobs/Subscriptions/ProcessGracePeriodJob';
+import { AppUserItemPrismaRepository } from '../../../modules/AppUser/AppUserManagement/repositories/implementations-user-item/app-user-item-prisma.repository';
 import { changePostpaidLimit } from '../../../infra/databases/postpaid-limit';
 
 // Limite do benefício pós-pago: aumento vale na hora, redução só no próximo ciclo, tudo com extrato.
@@ -19,7 +21,7 @@ describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo cicl
     const ids = {
         item: uuidV4(), prepaidItem: uuidV4(), detail: uuidV4(), group: uuidV4(), rh: uuidV4(),
         ana: uuidV4(), bruno: uuidV4(), carla: uuidV4(), dani: uuidV4(),
-        anaItem: uuidV4(), brunoItem: uuidV4(), carlaItem: uuidV4(), daniItem: uuidV4(), prepaidUserItem: uuidV4(),
+        anaItem: uuidV4(), brunoItem: uuidV4(), carlaItem: uuidV4(), daniItem: uuidV4(), prepaidUserItem: uuidV4(), prepaidDetail: uuidV4(), prepaidGroup: uuidV4(), prepaidBrunoItem: uuidV4(),
     };
     const CPFS = ['52998224725', '11144477735', '39053344705', '86288366757'];
     let employer: string; let otherEmployer: string; let storeId: string; let token: string;
@@ -41,6 +43,9 @@ describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo cicl
         await prismaClient.userItem.update({ where: { uuid: ids.carlaItem }, data: { ...base, status: 'blocked', balance: 10_000, cycle_limit: 50_000 } });
         await prismaClient.userItem.update({ where: { uuid: ids.daniItem }, data: { ...base, status: 'active', balance: 50_000, cycle_limit: null } });
         await prismaClient.benefitGroups.update({ where: { uuid: ids.group }, data: { value: 50_000 } });
+        await prismaClient.userItemHistory.deleteMany({ where: { user_item_uuid: { in: [ids.prepaidUserItem, ids.prepaidBrunoItem] } } });
+        await prismaClient.userItem.update({ where: { uuid: ids.prepaidUserItem }, data: { status: 'active', balance: 0, group_uuid: ids.prepaidGroup, cancelled_at: null, cancel_reason: null, cancelling_request_at: null } });
+        await prismaClient.userItem.update({ where: { uuid: ids.prepaidBrunoItem }, data: { status: 'inactive', balance: 0 } });
         await prismaClient.employee.updateMany({ where: { business_info_uuid: employer }, data: { status: 'active' } });
     }
 
@@ -59,6 +64,8 @@ describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo cicl
             await prismaClient.userInfo.create({ data: { uuid, document: doc, full_name: name, date_of_birth: '01/01/1990', email: `lim-${uuid}@t.com`, status: 'active', created_at: now() } as any });
             await prismaClient.employee.create({ data: { user_info_uuid: uuid, business_info_uuid: employer, status: 'active', created_at: now() } as any });
         }
+        await prismaClient.employerItemDetails.create({ data: { uuid: ids.prepaidDetail, item_uuid: ids.prepaidItem, business_info_uuid: employer, is_active: true, created_at: now() } as any });
+        await prismaClient.benefitGroups.create({ data: { uuid: ids.prepaidGroup, group_name: 'Pré padrão', employer_item_details_uuid: ids.prepaidDetail, value: 30_000, business_info_uuid: employer, is_default: true, created_at: now() } });
         const ui = (uuid: string, user: string, itemUuid: string, name: string) =>
             prismaClient.userItem.create({ data: { uuid, user_info_uuid: user, item_uuid: itemUuid, item_name: name, balance: 0, status: 'active', business_info_uuid: employer, group_uuid: ids.group, created_at: now() } as any });
         await ui(ids.anaItem, ids.ana, ids.item, 'Vale Limite');
@@ -66,19 +73,20 @@ describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo cicl
         await ui(ids.carlaItem, ids.carla, ids.item, 'Vale Limite');
         await ui(ids.daniItem, ids.dani, ids.item, 'Vale Limite');
         await ui(ids.prepaidUserItem, ids.ana, ids.prepaidItem, 'Vale Pré');
+        await prismaClient.userItem.create({ data: { uuid: ids.prepaidBrunoItem, user_info_uuid: ids.bruno, item_uuid: ids.prepaidItem, item_name: 'Vale Pré', balance: 0, status: 'inactive', business_info_uuid: employer, group_uuid: ids.prepaidGroup, created_at: now() } as any });
     });
 
     beforeEach(reset);
 
     afterAll(async () => {
         await reset();
-        const all = [ids.anaItem, ids.brunoItem, ids.carlaItem, ids.daniItem, ids.prepaidUserItem];
+        const all = [ids.anaItem, ids.brunoItem, ids.carlaItem, ids.daniItem, ids.prepaidUserItem, ids.prepaidBrunoItem];
         await prismaClient.userItemHistory.deleteMany({ where: { user_item_uuid: { in: all } } });
         await prismaClient.userItem.deleteMany({ where: { uuid: { in: all } } });
         await prismaClient.employee.deleteMany({ where: { business_info_uuid: employer } });
         await prismaClient.userInfo.deleteMany({ where: { uuid: { in: [ids.ana, ids.bruno, ids.carla, ids.dani] } } });
-        await prismaClient.benefitGroups.deleteMany({ where: { uuid: ids.group } });
-        await prismaClient.employerItemDetails.deleteMany({ where: { uuid: ids.detail } });
+        await prismaClient.benefitGroups.deleteMany({ where: { uuid: { in: [ids.group, ids.prepaidGroup] } } });
+        await prismaClient.employerItemDetails.deleteMany({ where: { uuid: { in: [ids.detail, ids.prepaidDetail] } } });
         await prismaClient.businessUser.deleteMany({ where: { uuid: ids.rh } });
     });
 
@@ -269,6 +277,37 @@ describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo cicl
             expect(res.status).toBe(200);
             expect(res.body.members_updated).toEqual({ increased: 0, scheduled: 0, unchanged: 0 });
             expect(await history(ids.anaItem)).toHaveLength(0);
+        });
+    });
+
+    describe('pré-pago', () => {
+        it('ativar pré-pago NÃO credita o valor do grupo: o saldo só entra por recarga (um a um e em lote)', async () => {
+            const one = await request(app).patch('/user-item/activate').set(auth(token)).send({ user_info_uuid: ids.bruno, item_uuid: ids.prepaidItem });
+            expect(one.status).toBe(200);
+            expect(await item(ids.prepaidBrunoItem)).toMatchObject({ status: 'active', balance: 0 });
+            expect(await history(ids.prepaidBrunoItem)).toHaveLength(0);
+            await prismaClient.userItem.update({ where: { uuid: ids.prepaidBrunoItem }, data: { status: 'inactive' } });
+            await request(app).patch('/user-item/activate/batch').set(auth(token)).send({ item_uuid: ids.prepaidItem, user_info_uuids: [ids.bruno] });
+            expect(await item(ids.prepaidBrunoItem)).toMatchObject({ status: 'active', balance: 0 });
+        });
+
+        it('colaborador demitido com saldo pré-pago continua podendo gastar até zerar; só então o benefício é cancelado', async () => {
+            await prismaClient.userItem.update({ where: { uuid: ids.prepaidUserItem }, data: { balance: 5_000 } });
+            await new AppUserInfoPrismaRepository().dismissEmployee(ids.ana, employer);
+            expect(await item(ids.prepaidUserItem)).toMatchObject({ status: 'to_be_cancelled', balance: 5_000 });
+
+            const job = new ProcessGracePeriodJob(new AppUserItemPrismaRepository());
+            await job.execute();
+            expect((await item(ids.prepaidUserItem)).status).toBe('to_be_cancelled'); // ainda tem saldo: não cancela
+
+            await prismaClient.$transaction((tx) => debitUserItemGuarded(tx, ids.prepaidUserItem, 3_000, 'sem saldo'));
+            expect(canUserItemSpend((await item(ids.prepaidUserItem)).status)).toBe(true);
+            await job.execute();
+            expect((await item(ids.prepaidUserItem)).status).toBe('to_be_cancelled'); // sobraram 2.000
+
+            await prismaClient.$transaction((tx) => debitUserItemGuarded(tx, ids.prepaidUserItem, 2_000, 'sem saldo'));
+            await job.execute();
+            expect((await item(ids.prepaidUserItem)).status).toBe('cancelled'); // zerou: cancela
         });
     });
 

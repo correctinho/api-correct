@@ -541,7 +541,8 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                 balance: {
                     lte: 0 // Cancela definitivamente qualquer item agendado cujo saldo já tenha zerado
                 }
-            }
+            },
+            include: { Item: true } // mapToDomain precisa da categoria do benefício
         });
         return expiredItems.map(item => this.mapToDomain(item));
     }
@@ -740,7 +741,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                                 where: { is_default: true }
                             },
                             Item: {
-                                select: { name: true, item_category: true }
+                                select: { name: true }
                             }
                         }
                     });
@@ -756,8 +757,8 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                             business_info_uuid: params.business_info_uuid,
                             item_uuid: params.item_uuid,
                             item_name: itemName,
-                            // Pós-pago nasce zerado: o limite só entra na ativação, com extrato.
-                            balance: defaultGroup && employerItem?.Item?.item_category !== 'pos_pago' ? defaultGroup.value : 0,
+                            // Nenhum benefício nasce com saldo (pós-pago: limite na ativação; pré-pago: só por recarga).
+                            balance: 0,
                             group_uuid: defaultGroup ? defaultGroup.uuid : null,
                             status: 'inactive' as UserItemStatus,
                             created_at: now
