@@ -1,3 +1,4 @@
+import { findInvoiceLineForSale, refundInvoicedSaleToCorrectWallet } from '../../../../infra/databases/employer-invoice';
 import { EcommerceOrderStatus, Prisma } from '@prisma/client';
 import { CustomError } from '../../../../errors/custom.error';
 import { newDateF } from '../../../../utils/date';
@@ -151,18 +152,30 @@ export async function refundOrder(
         if (guard.count === 0) throw new OrderStatusChangedError();
     }
 
-    const payerItem = await tx.userItem.findUniqueOrThrow({ where: { uuid: custody.user_item_uuid }, select: { balance: true } });
-    await tx.userItem.update({ where: { uuid: custody.user_item_uuid }, data: { balance: { increment: custody.amount_held } } });
-    await tx.userItemHistory.create({
-        data: {
-            user_item_uuid: custody.user_item_uuid,
-            event_type: 'REFUND_RECEIVED',
+    const payerItem = await tx.userItem.findUniqueOrThrow({ where: { uuid: custody.user_item_uuid }, select: { balance: true, user_info_uuid: true } });
+    // Compra pós-pago que já entrou em fatura do empregador: o valor volta ao colaborador na carteira Correct (com extrato),
+    // a fatura não muda e o limite (já renovado) não é mexido.
+    const invoiceLine = await findInvoiceLineForSale(tx, custody.transaction_uuid);
+    if (invoiceLine) {
+        await refundInvoicedSaleToCorrectWallet(tx, {
+            userInfoUuid: payerItem.user_info_uuid,
+            transactionUuid: custody.transaction_uuid,
+            invoiceLineUuid: invoiceLine.uuid,
             amount: custody.amount_held,
-            balance_before: payerItem.balance,
-            balance_after: payerItem.balance + custody.amount_held,
-            related_transaction_uuid: custody.transaction_uuid,
-        },
-    });
+        });
+    } else {
+        await tx.userItem.update({ where: { uuid: custody.user_item_uuid }, data: { balance: { increment: custody.amount_held } } });
+        await tx.userItemHistory.create({
+            data: {
+                user_item_uuid: custody.user_item_uuid,
+                event_type: 'REFUND_RECEIVED',
+                amount: custody.amount_held,
+                balance_before: payerItem.balance,
+                balance_after: payerItem.balance + custody.amount_held,
+                related_transaction_uuid: custody.transaction_uuid,
+            },
+        });
+    }
 
     const items = await tx.ecommerceOrderItem.findMany({ where: { ecommerce_order_uuid: orderUuid } });
     for (const item of items) {

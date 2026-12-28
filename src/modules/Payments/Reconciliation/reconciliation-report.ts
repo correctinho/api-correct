@@ -129,6 +129,26 @@ export async function runReconciliation(db: Db = prismaClient, now: Date = new D
         `SELECT COUNT(*)::int AS count FROM partner_credits WHERE balance < 0 OR spent_amount < 0`,
         `SELECT uuid, business_account_uuid, balance, spent_amount, status FROM partner_credits WHERE balance < 0 OR spent_amount < 0 ORDER BY created_at DESC`));
 
+
+    // Fatura do empregador: o total é a soma das linhas gravadas (é isso que admin e RH enxergam).
+    out.push(await finding(db,
+        { code: 'FATURA_TOTAL_DIFERENTE_DAS_LINHAS', title: 'Fatura com total diferente da soma das suas linhas', severity: 'erro',
+          explanation: 'O total da fatura precisa ser exatamente a soma das vendas cobradas. Se diferir, o relatório do RH e o do admin não batem com o valor cobrado.' },
+        `SELECT COUNT(*)::int AS count FROM (SELECT i.uuid FROM employer_invoices i LEFT JOIN employer_invoice_lines l ON l.invoice_uuid = i.uuid WHERE i.status <> 'CANCELED' GROUP BY i.uuid, i.total_amount HAVING i.total_amount <> COALESCE(SUM(l.amount), 0)) t`,
+        `SELECT i.uuid, i.business_info_uuid, i.reference_month, i.total_amount, COALESCE(SUM(l.amount), 0)::int AS soma_das_linhas FROM employer_invoices i LEFT JOIN employer_invoice_lines l ON l.invoice_uuid = i.uuid WHERE i.status <> 'CANCELED' GROUP BY i.uuid, i.total_amount HAVING i.total_amount <> COALESCE(SUM(l.amount), 0) ORDER BY i.created_at DESC`));
+
+    out.push(await finding(db,
+        { code: 'FATURA_ESTORNO_SEM_EXTRATO', title: 'Linha de fatura estornada sem lançamento de devolução na carteira Correct', severity: 'erro',
+          explanation: 'Venda estornada depois do fechamento precisa ter a entrada do valor no extrato da carteira Correct do colaborador.' },
+        `SELECT COUNT(*)::int AS count FROM employer_invoice_lines l WHERE l.refunded_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_item_history h JOIN user_item u ON u.uuid = h.user_item_uuid WHERE h.related_transaction_uuid = l.transaction_uuid AND h.event_type = 'REFUND_RECEIVED' AND u.item_name = 'Correct' AND u.user_info_uuid = l.user_info_uuid AND h.amount = l.refunded_amount)`,
+        `SELECT l.uuid, l.invoice_uuid, l.transaction_uuid, l.refunded_amount FROM employer_invoice_lines l WHERE l.refunded_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_item_history h JOIN user_item u ON u.uuid = h.user_item_uuid WHERE h.related_transaction_uuid = l.transaction_uuid AND h.event_type = 'REFUND_RECEIVED' AND u.item_name = 'Correct' AND u.user_info_uuid = l.user_info_uuid AND h.amount = l.refunded_amount) ORDER BY l.refunded_at DESC`));
+
+    // Regra do sistema: todo usuário do app tem a carteira pessoal "Correct".
+    out.push(await finding(db,
+        { code: 'USUARIO_SEM_CARTEIRA_CORRECT', title: 'Usuário do app sem a carteira pessoal Correct', severity: 'erro',
+          explanation: 'Sem ela o usuário não recebe cashback nem estorno de venda já faturada. Importar o usuário de novo por CSV, ou cadastrá-lo como colaborador, cria a carteira.' },
+        `SELECT COUNT(*)::int AS count FROM user_info u WHERE NOT EXISTS (SELECT 1 FROM user_item i WHERE i.user_info_uuid = u.uuid AND i.item_name = 'Correct')`,
+        `SELECT u.uuid, u.created_at FROM user_info u WHERE NOT EXISTS (SELECT 1 FROM user_item i WHERE i.user_info_uuid = u.uuid AND i.item_name = 'Correct') ORDER BY u.created_at DESC`));
     return out;
 }
 

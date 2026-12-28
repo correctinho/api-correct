@@ -33,6 +33,7 @@ import {
   newDateF,
 } from '../../../../../utils/date';
 import { claimPendingTransaction, debitUserItemGuarded } from '../../../../../infra/databases/money-guards';
+import { findInvoiceLineForSale, refundInvoicedSaleToCorrectWallet } from '../../../../../infra/databases/employer-invoice';
 import { prismaClient } from '../../../../../infra/databases/prisma.config';
 import { OfflineTokenEntity } from '../../../OfflineTokens/entities/offline-token.entity';
 
@@ -2275,20 +2276,32 @@ export class TransactionOrderPrismaRepository
 
       // Credita Usuário ou Parceiro Comprador
       if (userItem) {
-        await tx.userItem.update({
-          where: { uuid: userItem.uuid },
-          data: { balance: { increment: netPriceToRefund } }
-        });
-        await tx.userItemHistory.create({
-          data: {
-            user_item_uuid: userItem.uuid,
-            event_type: 'REFUND_RECEIVED',
+        // Venda pós-pago que já entrou em fatura do empregador: o ciclo fechou, o limite já foi renovado e a fatura
+        // não muda. O valor volta ao colaborador na carteira Correct (com extrato) e a linha da fatura é marcada.
+        const invoiceLine = await findInvoiceLineForSale(tx, transactionId);
+        if (invoiceLine) {
+          await refundInvoicedSaleToCorrectWallet(tx, {
+            userInfoUuid: userItem.user_info_uuid,
+            transactionUuid: transactionId,
+            invoiceLineUuid: invoiceLine.uuid,
             amount: netPriceToRefund,
-            balance_before: userItem.balance,
-            balance_after: userItem.balance + netPriceToRefund,
-            related_transaction_uuid: transactionId
-          }
-        });
+          });
+        } else {
+          await tx.userItem.update({
+            where: { uuid: userItem.uuid },
+            data: { balance: { increment: netPriceToRefund } }
+          });
+          await tx.userItemHistory.create({
+            data: {
+              user_item_uuid: userItem.uuid,
+              event_type: 'REFUND_RECEIVED',
+              amount: netPriceToRefund,
+              balance_before: userItem.balance,
+              balance_after: userItem.balance + netPriceToRefund,
+              related_transaction_uuid: transactionId
+            }
+          });
+        }
 
         // Retira o cashback da carteira Correct
         if (cashbackToDeduct > 0 && userItem.user_info_uuid) {

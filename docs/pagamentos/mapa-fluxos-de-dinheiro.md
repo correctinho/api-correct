@@ -150,7 +150,7 @@ Decisão confirmada: se o usuário já gastou o cashback, a carteira Correct pod
 
 Estorno de compra entre parceiros (B2B) testado e corrigido (`refund-b2b.e2e-spec.ts`): a compradora recebe de volta os créditos que gastou (ou saldo, se já liquidados), perde o cashback (pode ficar negativa se já gastou, igual ao estorno para o usuário), e todos os créditos da loja vendedora são cancelados. O pagamento B2B passou a reivindicar a cobrança (duas tentativas simultâneas não cobram duas vezes).
 
-Pendente: conferir se a fatura do empregador já gerada exclui vendas estornadas depois.
+Resolvido na seção 11: venda estornada depois de entrar em fatura devolve o valor na carteira Correct do colaborador e a fatura não muda.
 
 ## 10. Relatório de conciliação (somente leitura)
 
@@ -168,3 +168,24 @@ Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferi
 | Assinatura ativa sem data de término / vencida há mais de 2 dias | ATENÇÃO | Assinaturas antigas pagas por Pix (sem fim) ou rotina de expiração parada |
 | Crédito da loja pendente com liberação vencida há mais de 2 dias | ATENÇÃO | `release-partner-credits` não está agendada |
 | Crédito da loja com saldo/gasto negativo | ERRO | Gravação incoerente |
+
+## 11. Fatura do empregador com linhas e estorno depois do fechamento (2026-12-28)
+
+**Fatura com "foto".** A tabela `employer_invoice_lines` guarda uma linha por venda cobrada (colaborador, CPF, matrícula, benefício, loja, data, valor). A fatura e as linhas são gravadas na mesma transação, com trava por empregador, e o total é conferido contra a soma das linhas. `transaction_uuid` é único: uma venda nunca entra em duas faturas. Vendas estornadas entre a leitura e a gravação são retiradas dentro da transação (`FOR UPDATE`). Vários benefícios pós-pago do mesmo empregador e ciclo viram uma fatura só. O início do ciclo é calculado no fuso da empresa (`invoice-cycle.ts`); antes ficava um dia antes e esse dia era cobrado duas vezes.
+
+**Estorno depois do fechamento.** Se a venda tem linha de fatura, o valor volta na carteira pessoal "Correct" do colaborador (com extrato `REFUND_RECEIVED`), a linha é marcada (`refunded_at`, `refunded_amount`), a fatura não muda e o limite pós-pago não é restaurado (o ciclo já fechou e o limite já foi renovado). Sem linha de fatura, o estorno devolve ao limite, como antes. Vale para o estorno de venda da loja e para o cancelamento de pedido do e-commerce.
+
+**Renovação de limite.** Só roda quando a fatura do ciclo é criada, não em reexecuções do mesmo ciclo. Ainda grava o saldo absoluto (item 9 da seção 7).
+
+**Relatório da fatura.** `GET /admin/invoices/:uuid[/export.csv|/export.pdf]` (só administrador da Correct) e `GET /business/invoices/:uuid[...]` (só a própria empresa; fatura de outra empresa responde 404; sem empresa identificada no login, 403). Mesmos dados nas duas pontas. CSV `?tipo=resumo|detalhe` (Excel brasileiro). PDF por Chromium sem tela; localmente use `PDF_CHROME_PATH`.
+
+**Carteira Correct.** Todo cadastro de usuário passa por `correct-wallet.ts`: usa o benefício informado ou `CORRECT_ITEM_UUID` (que é o item benefício "Correct", não a conta da administradora, que é `correct_account`). Sem nenhum dos dois, o cadastro é recusado. Importar de novo um usuário antigo sem carteira, ou cadastrá-lo como colaborador, cria a carteira.
+
+**Conciliação.** Novas verificações: fatura com total diferente da soma das linhas, linha estornada sem entrada no extrato da carteira Correct, usuário do app sem carteira Correct.
+
+**Pendências conhecidas.**
+- Faturas geradas antes desta mudança não têm linhas (sem backfill); na produção ainda não havia, mas a verificação de total acusaria qualquer uma que exista.
+- Venda de e-commerce com `status pending` no fechamento do ciclo (fundos retidos) nunca entra em fatura, porque o filtro é por `created_at` e só `success` é cobrado. Comportamento anterior, a definir.
+- A tela ao vivo de consumo do RH (`get-postpaid-consumption`) exclui vendas estornadas e pode ficar abaixo da fatura depois de um estorno pós-fechamento; o relatório da fatura é a referência.
+- Quem pode baixar o relatório: hoje qualquer usuário da empresa (sem `requireRole`), igual à listagem de faturas. Decisão de produto.
+- Saque do saldo da carteira Correct não é automatizado.

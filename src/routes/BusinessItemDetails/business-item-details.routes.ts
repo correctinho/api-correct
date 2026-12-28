@@ -1,3 +1,6 @@
+import { GetInvoiceReportUsecase } from "../../modules/Invoices/application/usecases/get-invoice-report.usecase";
+import { InvoiceReportController } from "../../modules/Invoices/presentation/controllers/invoice-report.controller";
+import { prismaClient } from "../../infra/databases/prisma.config";
 import { getEmployerInvoicesController } from "../../modules/Company/BusinessItemsDetails/usecases/BusinessPostPaidItemsManagement/get-employer-invoices";
 import { listAllRechargeOrdersController } from "../../modules/Company/BusinessItemsDetails/usecases/BusinessPrePaidItemsManagement/list-all-recharge-orders";
 import { Router } from "express";
@@ -132,3 +135,9 @@ businessItemDetailsRouter.post("/internal/webhooks/postpaid-rollover", ensureApi
 businessItemDetailsRouter.get("/business/invoices", companyIsAuth, async (request, response) => {
     await getEmployerInvoicesController.handle(request, response);
 });
+
+// Employer invoice report (same data as the Correct admin sees), limited to the logged company
+const companyInvoiceReportController = new InvoiceReportController(new GetInvoiceReportUsecase(prismaClient), "company");
+businessItemDetailsRouter.get("/business/invoices/:uuid", companyIsAuth, (req, res) => companyInvoiceReportController.json(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/export.csv", companyIsAuth, (req, res) => companyInvoiceReportController.csv(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/export.pdf", companyIsAuth, (req, res) => companyInvoiceReportController.pdf(req, res));
