@@ -422,7 +422,7 @@ export class SubscriptionPrismaRepository implements ISubscriptionRepository {
                     business_info_uuid: itemData.business_info_uuid,
                     item_uuid: itemData.item_uuid,
                     item_name: itemData.item_name,
-                    balance: itemData.balance,
+                    balance: 0, // item de assinatura é acesso ao serviço: não carrega saldo
                     status: itemData.status,
                     group_uuid: itemData.group_uuid,
                     created_at: itemData.created_at,

@@ -12,6 +12,9 @@ import { canUserItemSpend, debitUserItemGuarded } from '../../../infra/databases
 import { ProcessGracePeriodJob } from '../../../modules/CronJobs/Subscriptions/ProcessGracePeriodJob';
 import { AppUserItemPrismaRepository } from '../../../modules/AppUser/AppUserManagement/repositories/implementations-user-item/app-user-item-prisma.repository';
 import { changePostpaidLimit } from '../../../infra/databases/postpaid-limit';
+import { AppUserItemEntity } from '../../../modules/AppUser/AppUserManagement/entities/app-user-item.entity';
+import { Uuid } from '../../../@shared/ValueObjects/uuid.vo';
+import { runReconciliation } from '../../../modules/Payments/Reconciliation/reconciliation-report';
 
 // Limite do benefício pós-pago: aumento vale na hora, redução só no próximo ciclo, tudo com extrato.
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -308,6 +311,68 @@ describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo cicl
             await prismaClient.$transaction((tx) => debitUserItemGuarded(tx, ids.prepaidUserItem, 2_000, 'sem saldo'));
             await job.execute();
             expect((await item(ids.prepaidUserItem)).status).toBe('cancelled'); // zerou: cancela
+        });
+    });
+
+    describe('extrato consistente (conciliação)', () => {
+        it('depois de ativar, trocar limite, editar grupo e virar o ciclo, o saldo bate com o extrato e a conciliação não acusa nada deste colaborador', async () => {
+            const eva = uuidV4(); const evaItem = uuidV4();
+            await prismaClient.userInfo.create({ data: { uuid: eva, document: '71428793860', full_name: 'Eva', date_of_birth: '01/01/1990', email: `eva-${eva}@t.com`, status: 'active', created_at: now() } as any });
+            await prismaClient.employee.create({ data: { user_info_uuid: eva, business_info_uuid: employer, status: 'active', created_at: now() } as any });
+            await prismaClient.userItem.create({ data: { uuid: evaItem, user_info_uuid: eva, item_uuid: ids.item, item_name: 'Vale Limite', balance: 0, status: 'inactive', business_info_uuid: employer, group_uuid: ids.group, created_at: now() } as any });
+            try {
+                await request(app).patch('/user-item/activate').set(auth(token)).send({ user_info_uuid: eva, item_uuid: ids.item });
+                await limit(evaItem, 80_000);
+                await limit(evaItem, 60_000); // agenda
+                await prismaClient.$transaction((tx) => debitUserItemGuarded(tx, evaItem, 10_000, 'sem saldo'));
+                await new PostpaidRolloverUsecase(new TransactionOrderPrismaRepository()).execute({ employer_item_details_uuid: ids.detail });
+                await request(app).put('/business-admin/group').set(auth(token)).send({ uuid: ids.group, group_name: 'Padrão', employer_item_details_uuid: ids.detail, value: 700 });
+
+                const rows = await history(evaItem);
+                // ITEM_SPENT feito direto no helper não gera linha (quem chama é que registra); aqui só conferimos o que as regras do limite gravaram.
+                expect(rows.map((r) => r.event_type)).toEqual(['BENEFIT_CREDITED', 'BALANCE_ADJUSTMENT', 'LIMIT_RENEWED', 'BALANCE_ADJUSTMENT']);
+                for (let i = 1; i < rows.length; i++) expect(rows[i].balance_before).toBe(rows[i - 1].balance_after - (i === 2 ? 10_000 : 0)); // 10.000 = compra simulada, sem linha
+                for (const r of rows) expect(r.balance_after - r.balance_before).toBe(r.amount);
+
+                const findings = await runReconciliation();
+                const noExtrato = findings.find((f) => f.code === 'BENEFICIO_COM_SALDO_SEM_EXTRATO')!;
+                expect(JSON.stringify(noExtrato.samples)).not.toContain(evaItem);
+            } finally {
+                await prismaClient.userItemHistory.deleteMany({ where: { user_item_uuid: evaItem } });
+                await prismaClient.userItem.delete({ where: { uuid: evaItem } });
+                await prismaClient.employee.deleteMany({ where: { user_info_uuid: eva } });
+                await prismaClient.userInfo.delete({ where: { uuid: eva } });
+            }
+        });
+    });
+
+    describe('o repositório nunca grava saldo por conta própria', () => {
+        it('upsert, update e create ignoram o saldo da entidade; a conciliação acusa benefício com saldo e sem extrato', async () => {
+            const repo = new AppUserItemPrismaRepository();
+            const orphan = uuidV4();
+            await prismaClient.userItem.create({ data: { uuid: orphan, user_info_uuid: ids.dani, item_uuid: ids.prepaidItem, item_name: 'Vale Pré', balance: 7_000, status: 'active', business_info_uuid: employer, group_uuid: ids.prepaidGroup, created_at: now() } as any });
+            const stale = (uuid: string) => AppUserItemEntity.hydrate({ uuid: new Uuid(uuid), user_info_uuid: new Uuid(ids.dani), business_info_uuid: new Uuid(employer), item_uuid: new Uuid(ids.prepaidItem), item_name: 'Vale Pré', item_category: 'pre_pago' as any, balance: 99_999, status: 'active' as any, group_uuid: new Uuid(ids.prepaidGroup) });
+            try {
+                // teste positivo da conciliação: saldo 7.000 sem nenhuma linha de extrato aparece
+                const found = (await runReconciliation()).find((f) => f.code === 'BENEFICIO_COM_SALDO_SEM_EXTRATO')!;
+                expect(JSON.stringify(found.samples)).toContain(orphan);
+
+                await repo.upsert(stale(orphan));
+                expect((await item(orphan)).balance).toBe(7_000);
+                await repo.update(stale(orphan));
+                expect((await item(orphan)).balance).toBe(7_000);
+
+                const fresh = uuidV4();
+                await prismaClient.userItem.delete({ where: { uuid: orphan } });
+                await repo.upsert(stale(fresh)); // criação por upsert: nasce zerado
+                expect((await item(fresh)).balance).toBe(0);
+                await prismaClient.userItem.delete({ where: { uuid: fresh } });
+                await repo.create(stale(fresh)); // criação direta: nasce zerado
+                expect((await item(fresh)).balance).toBe(0);
+                await prismaClient.userItem.delete({ where: { uuid: fresh } });
+            } finally {
+                await prismaClient.userItem.deleteMany({ where: { user_info_uuid: ids.dani, item_uuid: ids.prepaidItem } });
+            }
         });
     });
 

@@ -288,7 +288,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                             business_info_uuid: item.business_info_uuid.uuid,
                             item_uuid: item.item_uuid.uuid,
                             item_name: item.item_name,
-                            balance: item.balance,
+                            balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                             group_uuid: item.group_uuid.uuid,
                             status: item.status,
                             blocked_at: item.blocked_at,
@@ -304,7 +304,6 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                             business_info_uuid: item.business_info_uuid.uuid,
                             item_uuid: item.item_uuid.uuid,
                             item_name: item.item_name,
-                            balance: item.balance,
                             group_uuid: item.group_uuid.uuid,
                             status: item.status,
                             blocked_at: item.blocked_at,
@@ -384,7 +383,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                         business_info_uuid: item.business_info_uuid.uuid,
                         item_uuid: item.item_uuid.uuid,
                         item_name: item.item_name,
-                        balance: item.balance,
+                        balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                         group_uuid: item.group_uuid.uuid,
                         status: item.status,
                         blocked_at: item.blocked_at,
@@ -507,7 +506,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                         business_info_uuid: item.business_info_uuid.uuid,
                         item_uuid: item.item_uuid.uuid,
                         item_name: item.item_name,
-                        balance: item.balance,
+                        balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                         group_uuid: item.group_uuid.uuid,
                         status: item.status,
                         blocked_at: item.blocked_at,
@@ -594,7 +593,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                         business_info_uuid: item.business_info_uuid.uuid,
                         item_uuid: item.item_uuid.uuid,
                         item_name: item.item_name,
-                        balance: item.balance,
+                        balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                         group_uuid: item.group_uuid.uuid,
                         status: item.status,
                         blocked_at: item.blocked_at,
@@ -814,7 +813,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                             business_info_uuid: item.business_info_uuid.uuid,
                             item_uuid: item.item_uuid.uuid,
                             item_name: item.item_name,
-                            balance: item.balance,
+                            balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                             group_uuid: item.group_uuid.uuid,
                             status: item.status,
                             blocked_at: item.blocked_at,

@@ -69,7 +69,7 @@ export async function runReconciliation(db: Db = prismaClient, now: Date = new D
         const drift = `FROM ${a.table} acc JOIN LATERAL (SELECT balance_after FROM ${a.history} h WHERE h.${a.fk} = acc.uuid ORDER BY h.created_at DESC, h.uuid DESC LIMIT 1) last ON TRUE WHERE last.balance_after <> acc.balance`;
         out.push(await finding(db,
             { code: `SALDO_DIFERE_DO_EXTRATO:${a.table}`, title: `${a.kind}: saldo atual diferente do último saldo do extrato`, severity: 'atencao',
-              explanation: 'O saldo mudou sem linha de extrato (por exemplo, limite alterado pelo empregador) ou algo foi gravado errado.' },
+              explanation: 'O saldo mudou sem linha de extrato ou algo foi gravado errado. Desde 2026-12-28 toda alteração de limite, ativação e virada de ciclo gera extrato; diferenças novas indicam um caminho que ainda grava saldo direto.' },
             `SELECT COUNT(*)::int AS count ${drift}`,
             `SELECT acc.uuid, acc.balance AS saldo_atual, last.balance_after AS ultimo_saldo_do_extrato, (acc.balance - last.balance_after) AS diferenca ${drift} ORDER BY ABS(acc.balance - last.balance_after) DESC`));
     }
@@ -149,6 +149,11 @@ export async function runReconciliation(db: Db = prismaClient, now: Date = new D
           explanation: 'Sem ela o usuário não recebe cashback nem estorno de venda já faturada. Importar o usuário de novo por CSV, ou cadastrá-lo como colaborador, cria a carteira.' },
         `SELECT COUNT(*)::int AS count FROM user_info u WHERE NOT EXISTS (SELECT 1 FROM user_item i WHERE i.user_info_uuid = u.uuid AND i.item_name = 'Correct')`,
         `SELECT u.uuid, u.created_at FROM user_info u WHERE NOT EXISTS (SELECT 1 FROM user_item i WHERE i.user_info_uuid = u.uuid AND i.item_name = 'Correct') ORDER BY u.created_at DESC`));
+    out.push(await finding(db,
+        { code: 'BENEFICIO_COM_SALDO_SEM_EXTRATO', title: 'Benefício do usuário com saldo e nenhuma linha de extrato', severity: 'atencao',
+          explanation: 'Todo valor que entra no saldo precisa de extrato. Em dados antigos pode ser saldo criado antes do extrato existir; em dados novos indica caminho que grava saldo direto.' },
+        `SELECT COUNT(*)::int AS count FROM user_item i WHERE i.balance <> 0 AND i.item_name <> 'Correct' AND NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.user_item_uuid = i.uuid AND h.amount <> 0)`,
+        `SELECT i.uuid, i.item_name, i.status, i.balance, i.created_at FROM user_item i WHERE i.balance <> 0 AND i.item_name <> 'Correct' AND NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.user_item_uuid = i.uuid AND h.amount <> 0) ORDER BY i.balance DESC`));
     return out;
 }
 

@@ -32,7 +32,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                 business_info_uuid: data.business_info_uuid, // Pode ser null (B2C)
                 item_uuid: data.item_uuid,
                 item_name: data.item_name,
-                balance: data.balance,
+                balance: 0, // saldo só entra por crédito com extrato
                 group_uuid: data.group_uuid ? data.group_uuid : null,
                 status: data.status,
 
@@ -56,8 +56,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                 item_name: data.item_name,
 
 
-                // Valores (podem mudar)
-                balance: data.balance,
+                // O saldo NUNCA é regravado aqui (poderia apagar um pagamento simultâneo e não deixa extrato).
 
                 status: data.status,
 
@@ -375,7 +374,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                 business_info_uuid: entity.business_info_uuid.uuid,
                 item_uuid: entity.item_uuid.uuid,
                 item_name: entity.item_name,
-                balance: entity.toJSON().balance,
+                balance: 0, // saldo só entra por crédito com extrato (createActivatedWithCredit / ativação / recarga)
                 group_uuid: entity.group_uuid.uuid,
                 status: entity.status,
                 blocked_at: entity.blocked_at,
@@ -467,7 +466,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                 group_uuid: dataToSave.group_uuid,
                 item_uuid: dataToSave.item_uuid,
                 item_name: dataToSave.item_name,
-                balance: dataToSave.balance,
+                // saldo não é gravado aqui: só muda por operações atômicas com extrato
                 status: dataToSave.status,
                 blocked_at: dataToSave.blocked_at,
                 cancelled_at: dataToSave.cancelled_at,
