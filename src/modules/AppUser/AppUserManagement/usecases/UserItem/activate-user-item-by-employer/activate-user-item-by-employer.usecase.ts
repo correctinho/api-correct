@@ -145,11 +145,25 @@ export class ActivateUserItemByEmployerUsecase {
                 }
             }
             // A lógica de ativação já previne a reativação de um item cancelado.
+            const wasInactive = employeeItemEntity.status === 'inactive';
+            const isPostpaid = employerItem.Item.item_category === 'pos_pago';
+            const wantedCents = Math.round((input.custom_value !== undefined ? input.custom_value : targetGroup.value) * 100);
             employeeItemEntity.activateStatus();
             employeeItemEntity.changeGroupUuid(targetGroup.uuid);
             employeeItemEntity.changeGroupValue(targetGroup.value);
-            employeeItemEntity.changeBalance(input.custom_value !== undefined ? input.custom_value : targetGroup.value); // O getter já retorna em Reais
-            await this.appUserItemRepository.update(employeeItemEntity);
+            // O saldo só entra pela primeira ativação (com extrato). Reativar um bloqueado ou trocar de grupo
+            // NÃO devolve o limite: o consumo do ciclo continua contando. Limite novo = troca de limite (aumento na hora, redução no próximo ciclo).
+            await this.appUserItemRepository.activateWithCredit(employeeItemEntity, {
+                creditTo: wasInactive ? wantedCents : null,
+                cycleLimit: wasInactive && isPostpaid ? wantedCents : null,
+            });
+            if (!wasInactive && isPostpaid && input.custom_value !== undefined) {
+                await this.appUserItemRepository.changePostpaidLimit({
+                    userItemUuid: employeeItemEntity.uuid.uuid,
+                    businessInfoUuid: input.business_info_uuid,
+                    newLimit: wantedCents,
+                });
+            }
         } else {
             // Se o item NÃO EXISTE (primeira vez), criamos a entidade do zero.
             const employeeItemData: AppUserItemCreateCommand = {
@@ -168,8 +182,14 @@ export class ActivateUserItemByEmployerUsecase {
 
             employeeItemEntity = AppUserItemEntity.create(employeeItemData);
 
-            await this.appUserItemRepository.create(employeeItemEntity);
+            await this.appUserItemRepository.createActivatedWithCredit(employeeItemEntity, {
+                cycleLimit: employerItem.Item.item_category === 'pos_pago' ? Math.round(employeeItemEntity.balance * 100) : null,
+            });
         }
+
+        // O saldo foi gravado no banco (com a linha travada): devolve o valor real, não o da entidade lida antes.
+        const saved = await this.appUserItemRepository.find(employeeItemEntity.uuid);
+        if (saved) employeeItemEntity = saved;
 
         // 3. Retorna o DTO de saída
         return {

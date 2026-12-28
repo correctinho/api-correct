@@ -177,7 +177,7 @@ Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferi
 
 **Pedido de e-commerce com dinheiro retido.** A venda fica `pending` com custódia `HELD` até a entrega, e o limite do colaborador já foi usado na compra. Ela é cobrada na fatura do ciclo da compra (pelo valor total debitado, frete incluso), mesmo ainda pendente; se for entregue depois, não é cobrada de novo; se for cancelada depois, o valor volta na carteira Correct. Venda `pending` sem custódia `HELD` não é cobrada. Só entra em fatura o que foi pago com benefício pós-pago de empregador: usuário avulso (só carteira Correct) nunca entra.
 
-**Renovação de limite.** Só roda quando a fatura do ciclo é criada, não em reexecuções do mesmo ciclo. Ainda grava o saldo absoluto (item 9 da seção 7).
+**Renovação de limite.** Só roda quando a fatura do ciclo é criada, não em reexecuções do mesmo ciclo. Ainda grava o saldo absoluto (item 9 da seção 7). (Atualizado na seção 12: a renovação agora é protegida contra compra simultânea e respeita o limite agendado.)
 
 **Relatório da fatura.** `GET /admin/invoices/:uuid[/export.csv|/export.pdf]` (só administrador da Correct) e `GET /business/invoices/:uuid[...]` (só a própria empresa; fatura de outra empresa responde 404; sem empresa identificada no login, 403). Mesmos dados nas duas pontas. CSV `?tipo=resumo|detalhe` (Excel brasileiro). PDF por Chromium sem tela; localmente use `PDF_CHROME_PATH`.
 
@@ -188,5 +188,47 @@ Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferi
 **Pendências conhecidas.**
 - Faturas geradas antes desta mudança não têm linhas (sem backfill); na produção ainda não havia, mas a verificação de total acusaria qualquer uma que exista.
 - A tela ao vivo de consumo do RH (`get-postpaid-consumption`) exclui vendas estornadas e pode ficar abaixo da fatura depois de um estorno pós-fechamento; o relatório da fatura é a referência.
-- Quem pode baixar o relatório: hoje qualquer usuário da empresa (sem `requireRole`), igual à listagem de faturas. Decisão de produto.
+- Quem pode baixar o relatório: administrador da empresa e quem tem a permissão de finanças (`requireRole(['finances'])`, que também libera `all`); outros cargos recebem 403, na API e na tela (aba Faturas oculta). Decidido em 2026-12-28.
 - Saque do saldo da carteira Correct não é automatizado.
+
+## 12. Limite do benefício pós-pago e extrato de toda movimentação (2026-12-28)
+
+**Regra do dono do produto.** Todo movimento de valor em qualquer conta tem extrato. No pós-pago, o **aumento de limite vale na hora**; a **redução nunca vale na hora**: fica agendada e passa a valer no próximo ciclo. Redução urgente não existe por desenho; para impedir gastos agora, o RH usa o **bloqueio** do benefício (vale na hora).
+
+**Campos no colaborador (`user_item`).**
+- `balance`: quanto ele ainda pode gastar agora (limite menos o consumo do ciclo).
+- `cycle_limit`: limite vigente neste ciclo.
+- `next_cycle_limit`: limite agendado (só reduções) para a virada. Vazio quando não há agendamento.
+- Migrations `20261228120000_user_item_cycle_limit` e `20261228120100_zero_inactive_postpaid_balance`: a primeira cria os dois campos e preenche os pós-pagos ativos/bloqueados já existentes com o valor do grupo (era o que a virada de ciclo já aplicava); sem grupo, usa o saldo. Limites individuais diferentes do grupo nunca foram guardados antes, então ficam com o valor do grupo até o RH ajustar. A segunda zera o saldo de pós-pago inativo (nunca ativado não pode ter saldo; o valor do grupo que alguns nasciam não tinha extrato). Aplicar as duas em produção antes da API.
+
+**Troca de limite** (`PATCH /user-item/employer/limit`, valor em centavos). Só pós-pago, só benefício ativo, só da própria empresa.
+- Aumento: soma a diferença ao saldo (o que já foi gasto continua contando), atualiza `cycle_limit`, descarta redução agendada e grava extrato `BALANCE_ADJUSTMENT` com a diferença.
+- Redução: grava `next_cycle_limit`; o saldo não muda e não há extrato (nenhum valor se moveu).
+- Pedir o limite atual cancela a redução agendada; pedir o mesmo valor sem agendamento não faz nada.
+- A linha do colaborador é travada na transação (`SELECT ... FOR UPDATE`): uma compra simultânea não se perde.
+
+**Virada do ciclo** (`PostpaidRolloverUsecase` + `renewCycleLimit`). Para cada colaborador ativo: novo limite = agendado, senão o vigente, senão o do grupo. O saldo volta a esse limite, `cycle_limit` é atualizado, o agendamento é limpo e o extrato `LIMIT_RENEWED` registra a diferença real, lida com a linha travada. Repetir a virada não duplica nada. Bloqueado também renova (ao ser reativado não pode voltar com o limite antigo nem com redução agendada pendente); cancelado e inativo não. As travas das linhas seguem sempre a ordem do `uuid` (rotinas simultâneas não se travam entre si). O limite individual deixa de ser trocado pelo do grupo (antes era).
+
+**Ativação do benefício.**
+- Primeira ativação (inativo → ativo), um a um ou em lote: o limite (grupo ou valor informado) entra como crédito com extrato `BENEFIT_CREDITED` e vira o `cycle_limit`.
+- Reativar um benefício bloqueado e trocar de grupo **não devolvem o limite**: o consumo do ciclo continua contando (antes o saldo era reposto ao valor cheio).
+- Ativo + valor novo no lote: segue a regra da troca de limite.
+- Colaborador criado pelo RH com benefício pós-pago nasce com saldo zero (cadastro do colaborador, cadastro do benefício na empresa e sincronização da lista de colaboradores); o limite só entra na ativação. A resposta da ativação traz o saldo real gravado.
+
+**Valor do grupo.** O grupo serve para o RH alterar vários colaboradores de uma vez. Editar o valor aplica a regra da troca de limite a cada membro ativo ou bloqueado pós-pago (aumento na hora, redução agendada), na MESMA transação que grava o novo valor do grupo (ou tudo, ou nada). **Decisão a confirmar:** isso também sobrescreve o limite individual de quem tem valor próprio (o grupo é a ferramenta de alteração em escala). Mudar só o nome não mexe em ninguém. A resposta traz `members_updated` com as contagens. Mover alguém de grupo não altera o limite dele.
+
+**Demissão (`dismissEmployee`).** Pós-pago: benefício vira `cancelled` na hora e sai do grupo; as vendas já feitas continuam indo para a fatura (a fatura não depende do status do benefício); o benefício cancelado não recebe renovação e recusa troca de limite; agendamento pendente fica sem efeito. Pré-pago: com saldo vira `to_be_cancelled` e é cancelado quando o saldo zera (rotina de carência); sem saldo, cancela direto.
+
+**Arquivos.** `src/infra/databases/postpaid-limit.ts` (regras e travas), repositório de `user_item`, casos de uso de troca de limite, ativação, grupo e virada de ciclo. Testes: `src/tests/e2e/Payments/postpaid-limit.e2e-spec.ts` (19 casos, incluindo compra simultânea).
+
+**Pendências conhecidas.**
+- O painel do RH ainda não tem tela para trocar o limite nem para mostrar "limite atual / a partir do próximo ciclo"; a regra vale na API.
+- Pré-pago: o colaborador criado pelo RH nasce com saldo igual ao valor do grupo (e a ativação única também credita o grupo) sem passar por recarga. Decisão de produto pendente (pode criar crédito sem origem).
+- Pré-pago com saldo restante quando o colaborador é demitido: o saldo não é devolvido à empresa. Decisão de produto pendente.
+- Colaborador criado pela sincronização de membros do grupo (`sync-group-members`) nasce ativo com saldo zero e sem limite definido; recebe o limite na próxima virada. Já a sincronização da lista de colaboradores do benefício cria itens inativos, e aí o pós-pago nasce zerado.
+- Troca de limite de benefício bloqueado direto pelo RH é recusada (400); só a edição do grupo alcança bloqueados.
+- Pós-pago ativo sem grupo (retirado do grupo) não é renovado na virada (a busca é por grupo). Já era assim.
+- A virada roda numa transação só (tudo ou nada, com tempo limite de 120 s): para milhares de colaboradores será preciso dividir em lotes (a renovação é idempotente).
+- Reativar um benefício pós-pago `cancelled` continua proibido (recontratação precisa de decisão de produto).
+- **Ainda sem extrato** (restante do item 8): `upsert`/`create`/`update` de `user_item` que gravam saldo absoluto (`app-user-item-prisma.repository.ts`: `upsert` usado pelo webhook Pix e pela contratação de assinatura, `create`, `update`); os `upsert` de `userItem` nos cadastros de colaborador (`app-user-info-prisma.repository.ts`); crédito inicial do item de assinatura (`subscription.prisma.repository.ts`); pré-pago criado com saldo igual ao do grupo (`create-user-info-by-employer`, cadastro do benefício na empresa, sincronização).
+

@@ -145,7 +145,7 @@ export class BusinessItemDetailsPrismaRepository implements IBusinessItemDetails
     try {
       const item = await prismaClient.item.findUnique({
         where: { uuid: dataItemEntity.item_uuid },
-        select: { name: true }
+        select: { name: true, item_category: true }
       });
 
       const employees = await prismaClient.employee.findMany({
@@ -165,7 +165,8 @@ export class BusinessItemDetailsPrismaRepository implements IBusinessItemDetails
             business_info_uuid: dataItemEntity.business_info_uuid,
             item_uuid: dataItemEntity.item_uuid,
             item_name: item?.name || benefitGroupEntity.group_name || 'Benefício',
-            balance: benefitGroupEntity.value,
+            // Pós-pago nasce zerado: o limite só entra na ativação, com extrato.
+            balance: item?.item_category === 'pos_pago' ? 0 : benefitGroupEntity.value,
             group_uuid: benefitGroupEntity.uuid,
             status: 'inactive',
             created_at: now

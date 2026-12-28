@@ -27,28 +27,26 @@ export class PostpaidRolloverUsecase {
             const activeUsers = await this.transactionOrderRepository.findActiveUserItemsByGroup(group.uuid);
 
             for (const user of activeUsers) {
-                // OTIMIZAÇÃO: Só adiciona na fila de atualização quem está com o saldo diferente do limite do grupo
-                if (user.balance !== group.value) {
-                    updatesToProcess.push({
-                        userItemUuid: user.uuid,
-                        oldBalance: user.balance,
-                        newBalance: group.value
-                    });
-                }
+                // O repositório decide o novo limite de cada um sob trava (agendado > vigente > grupo) e ignora quem já está certo.
+                updatesToProcess.push({ userItemUuid: user.uuid, groupValue: group.value });
             }
         }
 
-        // 3. Se ninguém gastou nada no mês, encerra com sucesso sem tocar no banco
+        // 3. Sem colaboradores ativos, não há o que renovar
         if (updatesToProcess.length === 0) {
             return {
                 success: true,
-                message: "Ciclo verificado. Nenhum colaborador precisava de renovação de limite.",
+                message: "Ciclo verificado. Nenhum colaborador ativo para renovar.",
                 total_users_updated: 0
             };
         }
 
         // 4. Envia o lote para o repositório processar em uma única transação atômica (tudo ou nada)
         const totalUpdated = await this.transactionOrderRepository.executeRolloverTransaction(updatesToProcess);
+
+        if (totalUpdated === 0) {
+            return { success: true, message: "Ciclo verificado. Nenhum colaborador precisava de renovação de limite.", total_users_updated: 0 };
+        }
 
         return {
             success: true,

@@ -64,8 +64,7 @@ export type ActiveUserItemSnapshot = {
 
 export type RolloverTransactionData = {
   userItemUuid: string;
-  oldBalance: number;
-  newBalance: number;
+  groupValue: number; // Limite do grupo: só vale se o colaborador ainda não tem limite próprio definido
 };
 export type PartnerSalesPaginatedResult = {
   data: {

@@ -1,0 +1,297 @@
+import request from 'supertest';
+import { v4 as uuidV4 } from 'uuid';
+import { app } from '../../../app';
+import { prismaClient } from '../../../infra/databases/prisma.config';
+import { createTestBusinessInfo } from '../helpers/test-factories';
+import { CompanyAdminJWToken } from '../../../infra/shared/crypto/token/CompanyAdmin/jwt.token';
+import { TransactionOrderPrismaRepository } from '../../../modules/Payments/Transactions/repositories/implementations/transaction-order-prisma.repository';
+import { PostpaidRolloverUsecase } from '../../../modules/Company/BusinessItemsDetails/usecases/BusinessPostPaidItemsManagement/postpaid-rollover/postpaid-rollover.usecase';
+import { AppUserInfoPrismaRepository } from '../../../modules/AppUser/AppUserManagement/repositories/implementations-user-info/app-user-info-prisma.repository';
+import { findInvoiceableSales } from '../../../infra/databases/employer-invoice';
+import { debitUserItemGuarded } from '../../../infra/databases/money-guards';
+import { changePostpaidLimit } from '../../../infra/databases/postpaid-limit';
+
+// Limite do benefício pós-pago: aumento vale na hora, redução só no próximo ciclo, tudo com extrato.
+const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+const now = () => new Date().toISOString();
+
+describe('E2E - Limite do pós-pago (aumento na hora, redução no próximo ciclo, sempre com extrato)', () => {
+    const ids = {
+        item: uuidV4(), prepaidItem: uuidV4(), detail: uuidV4(), group: uuidV4(), rh: uuidV4(),
+        ana: uuidV4(), bruno: uuidV4(), carla: uuidV4(), dani: uuidV4(),
+        anaItem: uuidV4(), brunoItem: uuidV4(), carlaItem: uuidV4(), daniItem: uuidV4(), prepaidUserItem: uuidV4(),
+    };
+    const CPFS = ['52998224725', '11144477735', '39053344705', '86288366757'];
+    let employer: string; let otherEmployer: string; let storeId: string; let token: string;
+    const txs: string[] = [];
+
+    const item = (uuid: string) => prismaClient.userItem.findUniqueOrThrow({ where: { uuid } });
+    const history = (uuid: string) => prismaClient.userItemHistory.findMany({ where: { user_item_uuid: uuid }, orderBy: { created_at: 'asc' } });
+    const limit = (userItem: string, newLimit: number, t = token) => request(app).patch('/user-item/employer/limit').set(auth(t)).send({ user_item_uuid: userItem, new_limit: newLimit });
+
+    // Estado de partida: Ana gastou R$300 de um limite de R$500 (disponível R$200); Carla bloqueada com R$100 disponíveis.
+    async function reset() {
+        await prismaClient.userItemHistory.deleteMany({ where: { user_item_uuid: { in: [ids.anaItem, ids.brunoItem, ids.carlaItem, ids.daniItem] } } });
+        await prismaClient.userItemHistory.deleteMany({ where: { related_transaction_uuid: { in: txs } } });
+        await prismaClient.transactions.deleteMany({ where: { uuid: { in: txs } } });
+        txs.length = 0;
+        const base = { business_info_uuid: employer, group_uuid: ids.group, next_cycle_limit: null as number | null };
+        await prismaClient.userItem.update({ where: { uuid: ids.anaItem }, data: { ...base, status: 'active', balance: 20_000, cycle_limit: 50_000 } });
+        await prismaClient.userItem.update({ where: { uuid: ids.brunoItem }, data: { ...base, status: 'inactive', balance: 0, cycle_limit: null } });
+        await prismaClient.userItem.update({ where: { uuid: ids.carlaItem }, data: { ...base, status: 'blocked', balance: 10_000, cycle_limit: 50_000 } });
+        await prismaClient.userItem.update({ where: { uuid: ids.daniItem }, data: { ...base, status: 'active', balance: 50_000, cycle_limit: null } });
+        await prismaClient.benefitGroups.update({ where: { uuid: ids.group }, data: { value: 50_000 } });
+        await prismaClient.employee.updateMany({ where: { business_info_uuid: employer }, data: { status: 'active' } });
+    }
+
+    beforeAll(async () => {
+        employer = (await createTestBusinessInfo({ status: 'active', business_type: 'empregador', fantasy_name: 'Empregadora Limite' })).uuid;
+        otherEmployer = (await createTestBusinessInfo({ status: 'active', business_type: 'empregador', fantasy_name: 'Outra' })).uuid;
+        storeId = (await createTestBusinessInfo({ status: 'active', fantasy_name: 'Loja Limite' })).uuid;
+        await prismaClient.businessUser.create({ data: { uuid: ids.rh, business_info_uuid: employer, name: 'RH', user_name: `rh_${ids.rh.slice(0, 8)}`, email: `rh-${ids.rh}@t.com`, password: 'h', is_admin: true, permissions: ['all'], status: 'active' } as any });
+        token = new CompanyAdminJWToken().create({ uuid: { uuid: ids.rh }, business_info_uuid: { uuid: employer } } as any);
+        await prismaClient.item.create({ data: { uuid: ids.item, name: 'Vale Limite', description: 'x', item_type: 'programa', item_category: 'pos_pago', created_at: now() } as any });
+        await prismaClient.item.create({ data: { uuid: ids.prepaidItem, name: 'Vale Pré', description: 'x', item_type: 'programa', item_category: 'pre_pago', created_at: now() } as any });
+        await prismaClient.employerItemDetails.create({ data: { uuid: ids.detail, item_uuid: ids.item, business_info_uuid: employer, is_active: true, cycle_start_day: 5, cycle_end_day: 4, created_at: now() } as any });
+        await prismaClient.benefitGroups.create({ data: { uuid: ids.group, group_name: 'Padrão', employer_item_details_uuid: ids.detail, value: 50_000, business_info_uuid: employer, is_default: true, created_at: now() } });
+        const people: [string, string, string][] = [[ids.ana, CPFS[0], 'Ana'], [ids.bruno, CPFS[1], 'Bruno'], [ids.carla, CPFS[2], 'Carla'], [ids.dani, CPFS[3], 'Dani']];
+        for (const [uuid, doc, name] of people) {
+            await prismaClient.userInfo.create({ data: { uuid, document: doc, full_name: name, date_of_birth: '01/01/1990', email: `lim-${uuid}@t.com`, status: 'active', created_at: now() } as any });
+            await prismaClient.employee.create({ data: { user_info_uuid: uuid, business_info_uuid: employer, status: 'active', created_at: now() } as any });
+        }
+        const ui = (uuid: string, user: string, itemUuid: string, name: string) =>
+            prismaClient.userItem.create({ data: { uuid, user_info_uuid: user, item_uuid: itemUuid, item_name: name, balance: 0, status: 'active', business_info_uuid: employer, group_uuid: ids.group, created_at: now() } as any });
+        await ui(ids.anaItem, ids.ana, ids.item, 'Vale Limite');
+        await ui(ids.brunoItem, ids.bruno, ids.item, 'Vale Limite');
+        await ui(ids.carlaItem, ids.carla, ids.item, 'Vale Limite');
+        await ui(ids.daniItem, ids.dani, ids.item, 'Vale Limite');
+        await ui(ids.prepaidUserItem, ids.ana, ids.prepaidItem, 'Vale Pré');
+    });
+
+    beforeEach(reset);
+
+    afterAll(async () => {
+        await reset();
+        const all = [ids.anaItem, ids.brunoItem, ids.carlaItem, ids.daniItem, ids.prepaidUserItem];
+        await prismaClient.userItemHistory.deleteMany({ where: { user_item_uuid: { in: all } } });
+        await prismaClient.userItem.deleteMany({ where: { uuid: { in: all } } });
+        await prismaClient.employee.deleteMany({ where: { business_info_uuid: employer } });
+        await prismaClient.userInfo.deleteMany({ where: { uuid: { in: [ids.ana, ids.bruno, ids.carla, ids.dani] } } });
+        await prismaClient.benefitGroups.deleteMany({ where: { uuid: ids.group } });
+        await prismaClient.employerItemDetails.deleteMany({ where: { uuid: ids.detail } });
+        await prismaClient.businessUser.deleteMany({ where: { uuid: ids.rh } });
+    });
+
+    describe('troca de limite', () => {
+        it('AUMENTO vale na hora: soma a diferença ao saldo (o consumo continua contando) e grava o extrato', async () => {
+            const res = await limit(ids.anaItem, 80_000);
+            expect(res.status).toBe(200);
+            expect(res.body.outcome).toBe('increased');
+            const after = await item(ids.anaItem);
+            expect(after.balance).toBe(50_000); // 20.000 disponíveis + 30.000 de aumento; os 30.000 gastos seguem contados
+            expect(after.cycle_limit).toBe(80_000);
+            expect(after.next_cycle_limit).toBeNull();
+            const h = await history(ids.anaItem);
+            expect(h).toHaveLength(1);
+            expect(h[0]).toMatchObject({ event_type: 'BALANCE_ADJUSTMENT', amount: 30_000, balance_before: 20_000, balance_after: 50_000 });
+        });
+
+        it('REDUÇÃO não vale na hora: fica agendada, o saldo não muda e não há movimentação de valor', async () => {
+            const res = await limit(ids.anaItem, 40_000);
+            expect(res.status).toBe(200);
+            expect(res.body.outcome).toBe('scheduled');
+            expect(res.body.message).toMatch(/próximo ciclo/);
+            const after = await item(ids.anaItem);
+            expect(after.balance).toBe(20_000);
+            expect(after.cycle_limit).toBe(50_000);
+            expect(after.next_cycle_limit).toBe(40_000);
+            expect(await history(ids.anaItem)).toHaveLength(0);
+        });
+
+        it('pedir o limite atual cancela a redução agendada; pedir um aumento também a descarta', async () => {
+            await limit(ids.anaItem, 40_000);
+            const cancel = await limit(ids.anaItem, 50_000);
+            expect(cancel.body.outcome).toBe('schedule_cancelled');
+            expect((await item(ids.anaItem)).next_cycle_limit).toBeNull();
+
+            await limit(ids.anaItem, 40_000);
+            const up = await limit(ids.anaItem, 60_000);
+            expect(up.body.outcome).toBe('increased');
+            const after = await item(ids.anaItem);
+            expect(after.next_cycle_limit).toBeNull();
+            expect(after.balance).toBe(30_000);
+        });
+
+        it('mesmo valor sem agendamento não faz nada', async () => {
+            const res = await limit(ids.anaItem, 50_000);
+            expect(res.body.outcome).toBe('unchanged');
+            expect(await history(ids.anaItem)).toHaveLength(0);
+        });
+
+        it('recusa: pré-pago, benefício bloqueado/inativo, outra empresa, valor inválido', async () => {
+            expect((await limit(ids.prepaidUserItem, 10_000)).status).toBe(400);
+            expect((await limit(ids.carlaItem, 90_000)).status).toBe(400); // bloqueado
+            expect((await limit(ids.brunoItem, 90_000)).status).toBe(400); // inativo
+            expect((await limit(ids.anaItem, -1)).status).toBe(400);
+            expect((await limit(ids.anaItem, 100.5)).status).toBe(400);
+            const otherUser = uuidV4();
+            await prismaClient.businessUser.create({ data: { uuid: otherUser, business_info_uuid: otherEmployer, name: 'RH2', user_name: `rh_${otherUser.slice(0, 8)}`, email: `rh-${otherUser}@t.com`, password: 'h', is_admin: true, permissions: ['all'], status: 'active' } as any });
+            const otherToken = new CompanyAdminJWToken().create({ uuid: { uuid: otherUser }, business_info_uuid: { uuid: otherEmployer } } as any);
+            expect((await limit(ids.anaItem, 90_000, otherToken)).status).toBe(403);
+            await prismaClient.businessUser.delete({ where: { uuid: otherUser } });
+            expect((await item(ids.anaItem)).balance).toBe(20_000);
+        });
+
+        it('compra simultânea com aumento: nenhuma das duas se perde (saldo = antes - compra + aumento)', async () => {
+            await Promise.all([
+                prismaClient.$transaction((tx) => debitUserItemGuarded(tx, ids.anaItem, 5_000, 'sem saldo')),
+                prismaClient.$transaction((tx) => changePostpaidLimit(tx, { userItemUuid: ids.anaItem, businessInfoUuid: employer, newLimit: 80_000 })),
+                prismaClient.$transaction((tx) => debitUserItemGuarded(tx, ids.anaItem, 2_000, 'sem saldo')),
+            ]);
+            expect((await item(ids.anaItem)).balance).toBe(20_000 - 5_000 - 2_000 + 30_000);
+        });
+    });
+
+    describe('virada do ciclo', () => {
+        const rollover = () => new PostpaidRolloverUsecase(new TransactionOrderPrismaRepository()).execute({ employer_item_details_uuid: ids.detail });
+
+        it('aplica a redução agendada, mantém o limite próprio e grava LIMIT_RENEWED com a diferença real', async () => {
+            await limit(ids.anaItem, 40_000); // agenda 40.000 (disponível hoje: 20.000)
+            const r = await rollover();
+            expect(r.success).toBe(true);
+            const ana = await item(ids.anaItem);
+            expect(ana).toMatchObject({ balance: 40_000, cycle_limit: 40_000, next_cycle_limit: null });
+            const h = await history(ids.anaItem);
+            expect(h).toHaveLength(1);
+            expect(h[0]).toMatchObject({ event_type: 'LIMIT_RENEWED', amount: 20_000, balance_before: 20_000, balance_after: 40_000 });
+        });
+
+        it('limite próprio (diferente do grupo) é preservado; quem não tem limite definido usa o valor do grupo', async () => {
+            await limit(ids.anaItem, 70_000); // aumento na hora: limite 70.000
+            await prismaClient.userItem.update({ where: { uuid: ids.anaItem }, data: { balance: 1_000 } }); // gastou quase tudo
+            await rollover();
+            expect((await item(ids.anaItem)).balance).toBe(70_000); // não volta para 50.000 do grupo
+            await prismaClient.userItem.update({ where: { uuid: ids.daniItem }, data: { balance: 10_000 } }); // sem limite definido
+            await rollover();
+            expect(await item(ids.daniItem)).toMatchObject({ balance: 50_000, cycle_limit: 50_000 });
+        });
+
+        it('repetir a virada não duplica nada; bloqueado renova (ao reativar não volta com limite velho), inativo não recebe limite', async () => {
+            await rollover();
+            const before = await history(ids.anaItem);
+            await rollover();
+            expect(await history(ids.anaItem)).toHaveLength(before.length);
+            expect((await item(ids.carlaItem)).balance).toBe(50_000);
+            expect((await item(ids.brunoItem)).balance).toBe(0);
+        });
+
+        it('compra feita durante a virada não se perde', async () => {
+            await prismaClient.userItem.update({ where: { uuid: ids.anaItem }, data: { balance: 10_000 } });
+            await Promise.all([
+                rollover(),
+                prismaClient.$transaction((tx) => debitUserItemGuarded(tx, ids.anaItem, 3_000, 'sem saldo')),
+            ]);
+            const b = (await item(ids.anaItem)).balance;
+            expect([50_000, 47_000]).toContain(b); // ordem A: renova e depois compra (47.000); ordem B: compra e depois renova (50.000)
+            const h = await history(ids.anaItem);
+            const renewed = h.find((x) => x.event_type === 'LIMIT_RENEWED')!;
+            expect(renewed.balance_after - renewed.balance_before).toBe(renewed.amount);
+        });
+    });
+
+    describe('ativação do benefício', () => {
+        it('primeira ativação (um a um): o limite entra como crédito com extrato e vira o limite do ciclo', async () => {
+            const res = await request(app).patch('/user-item/activate').set(auth(token)).send({ user_info_uuid: ids.bruno, item_uuid: ids.item });
+            expect(res.status).toBe(200);
+            expect(res.body.balance).toBe(500); // a resposta traz o saldo real gravado (R$ 500,00), não o lido antes
+            expect(await item(ids.brunoItem)).toMatchObject({ status: 'active', balance: 50_000, cycle_limit: 50_000 });
+            const h = await history(ids.brunoItem);
+            expect(h).toHaveLength(1);
+            expect(h[0]).toMatchObject({ event_type: 'BENEFIT_CREDITED', amount: 50_000, balance_before: 0, balance_after: 50_000 });
+        });
+
+        it('ativação com valor informado usa esse valor como limite', async () => {
+            const res = await request(app).patch('/user-item/activate').set(auth(token)).send({ user_info_uuid: ids.bruno, item_uuid: ids.item, custom_value: 300 });
+            expect(res.status).toBe(200);
+            expect(await item(ids.brunoItem)).toMatchObject({ balance: 30_000, cycle_limit: 30_000 });
+        });
+
+        it('reativar um benefício bloqueado NÃO devolve o limite (o consumo do ciclo continua contando)', async () => {
+            const res = await request(app).patch('/user-item/activate').set(auth(token)).send({ user_info_uuid: ids.carla, item_uuid: ids.item });
+            expect(res.status).toBe(200);
+            const carla = await item(ids.carlaItem);
+            expect(carla.status).toBe('active');
+            expect(carla.balance).toBe(10_000);
+            expect(await history(ids.carlaItem)).toHaveLength(0);
+        });
+
+        it('em lote: inativo recebe o crédito com extrato, bloqueado só reativa, ativo não é tocado', async () => {
+            const res = await request(app).patch('/user-item/activate/batch').set(auth(token)).send({ item_uuid: ids.item, user_info_uuids: [ids.bruno, ids.carla, ids.ana] });
+            expect(res.status).toBe(200);
+            expect(await item(ids.brunoItem)).toMatchObject({ status: 'active', balance: 50_000, cycle_limit: 50_000 });
+            expect((await history(ids.brunoItem)).map((h) => h.event_type)).toEqual(['BENEFIT_CREDITED']);
+            expect(await item(ids.carlaItem)).toMatchObject({ status: 'active', balance: 10_000 });
+            expect((await item(ids.anaItem)).balance).toBe(20_000);
+            expect(await history(ids.anaItem)).toHaveLength(0);
+        });
+
+        it('em lote com valor novo para quem já está ativo segue a regra do limite (aumento na hora, redução agendada)', async () => {
+            await request(app).patch('/user-item/activate/batch').set(auth(token)).send({ item_uuid: ids.item, users: [{ user_info_uuid: ids.ana, custom_value: 800 }, { user_info_uuid: ids.dani, custom_value: 300 }] });
+            expect(await item(ids.anaItem)).toMatchObject({ balance: 50_000, cycle_limit: 80_000 });
+            expect(await item(ids.daniItem)).toMatchObject({ balance: 50_000, next_cycle_limit: 30_000 });
+        });
+
+        it('pós-pago inativo tem saldo zero, então a ativação sempre gera extrato do crédito', async () => {
+            expect((await item(ids.brunoItem)).balance).toBe(0);
+            await request(app).patch('/user-item/activate/batch').set(auth(token)).send({ item_uuid: ids.item, user_info_uuids: [ids.bruno] });
+            expect((await history(ids.brunoItem))[0]).toMatchObject({ event_type: 'BENEFIT_CREDITED', amount: 50_000 });
+        });
+    });
+
+    describe('valor do grupo (alteração em escala)', () => {
+        const edit = (value: number) => request(app).put('/business-admin/group').set(auth(token)).send({ uuid: ids.group, group_name: 'Padrão', employer_item_details_uuid: ids.detail, value });
+
+        it('aumentar o grupo vale na hora para os membros ativos; reduzir fica agendado para o próximo ciclo', async () => {
+            const up = await edit(600); // R$ 600,00
+            expect(up.status).toBe(200);
+            expect(up.body.members_updated).toMatchObject({ increased: 3, scheduled: 0 }); // Ana, Dani (ativos) e Carla (bloqueada: ao reativar não pode ficar com o limite antigo)
+            expect(await item(ids.anaItem)).toMatchObject({ balance: 30_000, cycle_limit: 60_000 });
+            expect((await history(ids.anaItem))[0]).toMatchObject({ event_type: 'BALANCE_ADJUSTMENT', amount: 10_000 });
+
+            const down = await edit(400);
+            expect(down.body.members_updated).toMatchObject({ increased: 0, scheduled: 3 });
+            expect(await item(ids.anaItem)).toMatchObject({ balance: 30_000, cycle_limit: 60_000, next_cycle_limit: 40_000 });
+            expect(await item(ids.carlaItem)).toMatchObject({ balance: 20_000, cycle_limit: 60_000, next_cycle_limit: 40_000 });
+        });
+
+        it('mudar só o nome do grupo não mexe em ninguém', async () => {
+            const res = await request(app).put('/business-admin/group').set(auth(token)).send({ uuid: ids.group, group_name: 'Outro nome', employer_item_details_uuid: ids.detail, value: 500 });
+            expect(res.status).toBe(200);
+            expect(res.body.members_updated).toEqual({ increased: 0, scheduled: 0, unchanged: 0 });
+            expect(await history(ids.anaItem)).toHaveLength(0);
+        });
+    });
+
+    describe('demissão', () => {
+        it('pós-pago é cancelado, o que já foi vendido continua indo para a fatura e o limite não pode mais ser mexido', async () => {
+            const sale = uuidV4();
+            txs.push(sale);
+            const createdAt = '2026-05-10T12:00:00';
+            await prismaClient.correctAccount.findFirst().then(async (c) => { if (!c) await prismaClient.correctAccount.create({ data: { balance: 0, status: 'active', created_at: now() } as any }); });
+            await prismaClient.transactions.create({ data: { uuid: sale, user_item_uuid: ids.anaItem, favored_business_info_uuid: storeId, original_price: 30_000, net_price: 30_000, discount_percentage: 0, fee_percentage: 50000, fee_amount: 50, platform_net_fee_amount: 40, partner_credit_amount: 29_950, cashback: 10, status: 'success', transaction_type: 'POS_PAYMENT', paid_at: now(), created_at: createdAt, updated_at: now() } as any });
+            await limit(ids.anaItem, 40_000); // redução agendada antes da demissão
+
+            await new AppUserInfoPrismaRepository().dismissEmployee(ids.ana, employer);
+
+            const ana = await item(ids.anaItem);
+            expect(ana.status).toBe('cancelled');
+            const emp = await prismaClient.employee.findFirstOrThrow({ where: { user_info_uuid: ids.ana, business_info_uuid: employer } });
+            expect(emp.status).toBe('inactive');
+            const lines = await findInvoiceableSales(prismaClient, employer, ids.item, '2026-05-01T00:00:00', '2026-05-31T23:59:59');
+            expect(lines.map((l) => l.transaction_uuid)).toContain(sale);
+            expect((await limit(ids.anaItem, 90_000)).status).toBe(400);
+            await new PostpaidRolloverUsecase(new TransactionOrderPrismaRepository()).execute({ employer_item_details_uuid: ids.detail });
+            expect((await item(ids.anaItem)).balance).toBe(20_000); // cancelado não recebe renovação
+        });
+    });
+});

@@ -1,3 +1,4 @@
+import { applyGroupLimitToMembers, changePostpaidLimit, ChangeLimitResult, creditOnActivation } from '../../../../../infra/databases/postpaid-limit';
 import { UserItemEventType, UserItemStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { Uuid } from '../../../../../@shared/ValueObjects/uuid.vo';
@@ -386,6 +387,58 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
             },
         });
     }
+    async changePostpaidLimit(input: { userItemUuid: string; businessInfoUuid: string; newLimit: number }): Promise<ChangeLimitResult> {
+        return prismaClient.$transaction((tx) => changePostpaidLimit(tx, input));
+    }
+
+    async updateGroupAndApplyLimitToMembers(input: { groupUuid: string; businessInfoUuid: string; groupName: string; newLimit: number; previousGroupLimit: number }): Promise<{ increased: number; scheduled: number; unchanged: number }> {
+        return prismaClient.$transaction(async (tx) => {
+            await tx.benefitGroups.update({
+                where: { uuid: input.groupUuid },
+                data: { group_name: input.groupName, value: input.newLimit, updated_at: newDateF(new Date()) },
+            });
+            return applyGroupLimitToMembers(tx, input);
+        }, { timeout: 60000, maxWait: 10000 });
+    }
+
+    async activateWithCredit(entity: AppUserItemEntity, opts: { creditTo: number | null; cycleLimit: number | null }): Promise<void> {
+        const d = entity.toJSON();
+        await prismaClient.$transaction(async (tx) => {
+            // Status e grupo; o saldo só muda pelo crédito abaixo (com a linha travada e extrato).
+            await tx.userItem.update({
+                where: { uuid: d.uuid },
+                data: {
+                    status: d.status,
+                    group_uuid: d.group_uuid,
+                    blocked_at: d.blocked_at,
+                    block_reason: d.block_reason,
+                    updated_at: newDateF(new Date()),
+                },
+            });
+            if (opts.creditTo !== null) await creditOnActivation(tx, d.uuid, opts.creditTo, opts.cycleLimit);
+        });
+    }
+
+    async createActivatedWithCredit(entity: AppUserItemEntity, opts: { cycleLimit: number | null }): Promise<void> {
+        const d = entity.toJSON();
+        await prismaClient.$transaction(async (tx) => {
+            await tx.userItem.create({
+                data: {
+                    uuid: d.uuid,
+                    user_info_uuid: d.user_info_uuid,
+                    business_info_uuid: d.business_info_uuid,
+                    item_uuid: d.item_uuid,
+                    item_name: d.item_name,
+                    balance: 0,
+                    group_uuid: d.group_uuid,
+                    status: d.status,
+                    created_at: d.created_at,
+                },
+            });
+            await creditOnActivation(tx, d.uuid, d.balance, opts.cycleLimit);
+        });
+    }
+
     async updateStatusFields(entity: AppUserItemEntity): Promise<void> {
         const d = entity.toJSON();
         await prismaClient.userItem.update({
@@ -598,6 +651,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                         in: ['inactive', 'blocked', 'active']
                     }
                 },
+                orderBy: { uuid: 'asc' }, // mesma ordem de travas em todas as rotinas (evita deadlock)
                 include: {
                     Item: true,
                     BenefitGroups: true
@@ -613,32 +667,33 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                 const isPostpaid = item.Item?.item_category === 'pos_pago';
                 const groupValue = item.BenefitGroups?.value || 0;
                 const reqUser = users.find(u => u.user_info_uuid === item.user_info_uuid);
-                
-                // Regra de segurança: Usuários pré-pagos que já estão ativos NÃO devem ser afetados
-                if (!isPostpaid && item.status === 'active') {
+                const customCents = reqUser && reqUser.custom_value !== undefined ? Math.round(reqUser.custom_value * 100) : undefined;
+
+                if (item.status === 'active') {
+                    // Pré-pago ativo não é afetado. Pós-pago ativo só muda se vier um novo limite
+                    // (aumento vale na hora; redução fica para o próximo ciclo).
+                    if (isPostpaid && customCents !== undefined) {
+                        await changePostpaidLimit(tx, { userItemUuid: item.uuid, businessInfoUuid: business_info_uuid, newLimit: customCents });
+                        updatedCount++;
+                    }
                     continue;
                 }
-                
-                // Se for pos_pago, pega o custom_value (em reais -> x100), senão o groupValue.
-                let newBalance = item.balance;
-                if (isPostpaid) {
-                    if (reqUser && reqUser.custom_value !== undefined) {
-                        newBalance = Math.round(reqUser.custom_value * 100);
-                    } else {
-                        newBalance = groupValue;
-                    }
-                }
-                
-
 
                 await tx.userItem.update({
                     where: { uuid: item.uuid },
-                    data: {
-                        status: 'active',
-                        balance: newBalance,
-                        updated_at: newDateF(new Date())
-                    }
+                    data: { status: 'active', updated_at: newDateF(new Date()) }
                 });
+
+                if (item.status === 'inactive') {
+                    // Primeira ativação do pós-pago: o limite entra como crédito, com extrato.
+                    if (isPostpaid) {
+                        const limit = customCents !== undefined ? customCents : groupValue;
+                        await creditOnActivation(tx, item.uuid, limit, limit);
+                    }
+                } else if (isPostpaid && customCents !== undefined) {
+                    // Reativação de benefício bloqueado: mantém o consumo do ciclo; só ajusta se vier novo limite.
+                    await changePostpaidLimit(tx, { userItemUuid: item.uuid, businessInfoUuid: business_info_uuid, newLimit: customCents });
+                }
 
                 updatedCount++;
             }
@@ -685,7 +740,7 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                                 where: { is_default: true }
                             },
                             Item: {
-                                select: { name: true }
+                                select: { name: true, item_category: true }
                             }
                         }
                     });
@@ -701,7 +756,8 @@ export class AppUserItemPrismaRepository implements IAppUserItemRepository {
                             business_info_uuid: params.business_info_uuid,
                             item_uuid: params.item_uuid,
                             item_name: itemName,
-                            balance: defaultGroup ? defaultGroup.value : 0,
+                            // Pós-pago nasce zerado: o limite só entra na ativação, com extrato.
+                            balance: defaultGroup && employerItem?.Item?.item_category !== 'pos_pago' ? defaultGroup.value : 0,
                             group_uuid: defaultGroup ? defaultGroup.uuid : null,
                             status: 'inactive' as UserItemStatus,
                             created_at: now

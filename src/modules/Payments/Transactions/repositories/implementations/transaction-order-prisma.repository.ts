@@ -1,3 +1,4 @@
+import { renewCycleLimit } from '../../../../../infra/databases/postpaid-limit';
 import { Uuid } from '../../../../../@shared/ValueObjects/uuid.vo';
 import {
   TransactionEntity,
@@ -2073,7 +2074,7 @@ export class TransactionOrderPrismaRepository
     const userItems = await prismaClient.userItem.findMany({
       where: {
         group_uuid: groupUuid,
-        status: 'active', // Garante que não vamos dar limite para quem foi bloqueado/cancelado
+        status: { in: ['active', 'blocked'] }, // Bloqueado também renova (ao reativar não pode voltar com limite velho); cancelado/inativo não
       },
       select: {
         uuid: true,
@@ -2089,37 +2090,21 @@ export class TransactionOrderPrismaRepository
   ): Promise<number> {
     if (updates.length === 0) return 0;
 
-    // Preparamos um array com todas as operações (UPDATE no saldo e INSERT no histórico)
-    const prismaOperations = updates.flatMap((update) => {
-      // Calcula o quanto de limite estamos devolvendo para o histórico ficar transparente
-      const amountDiff = update.newBalance - update.oldBalance;
-
-      // 1. Ação de atualizar o saldo da carteira do usuário
-      const updateUserItem = prismaClient.userItem.update({
-        where: { uuid: update.userItemUuid },
-        data: { balance: update.newBalance },
-      });
-
-      // 2. Ação de registrar a movimentação no extrato do usuário
-      const createHistory = prismaClient.userItemHistory.create({
-        data: {
-          user_item_uuid: update.userItemUuid,
-          event_type: 'LIMIT_RENEWED',
-          amount: amountDiff,
-          balance_before: update.oldBalance,
-          balance_after: update.newBalance,
-        },
-      });
-
-      // Retorna as duas Promises para o array achatado (flatMap)
-      return [updateUserItem, createHistory];
-    });
-
-    // O $transaction garante o "Tudo ou Nada". Se qualquer update falhar, ele faz Rollback de tudo.
-    await prismaClient.$transaction(prismaOperations);
-
-    // Retorna a quantidade de carteiras que foram atualizadas com sucesso
-    return updates.length;
+    // Tudo ou nada. Cada colaborador é travado e renovado com o saldo do momento (uma compra simultânea não se perde),
+    // para o limite agendado (redução), ou o limite vigente, ou o valor do grupo. O extrato (LIMIT_RENEWED) sai da diferença real.
+    return prismaClient.$transaction(
+      async (tx) => {
+        let renewed = 0;
+        // Ordem fixa de travas (por uuid): evita deadlock com a edição do grupo e a ativação em lote.
+        const ordered = [...updates].sort((x, y) => (x.userItemUuid < y.userItemUuid ? -1 : 1));
+        for (const update of ordered) {
+          const diff = await renewCycleLimit(tx, update.userItemUuid, update.groupValue);
+          if (diff !== null) renewed++;
+        }
+        return renewed;
+      },
+      { timeout: 120000, maxWait: 10000 }
+    );
   }
 
   async registerPlatformRevenue(amountInCents: number, eventType: any, transactionUuid: string): Promise<void> {
