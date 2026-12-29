@@ -1,5 +1,6 @@
 import { request, Router } from "express";
 import { companyIsAuth } from "../../infra/shared/middlewares/CompanyAdmin/company-admin-auth.middlware";
+import { requireRole } from "../../infra/shared/middlewares/CompanyAdmin/role.middleware";
 // import { createAppUserItemController } from "../../modules/AppUser/AppUserManagement/usecases/UserItem/create-user-item-by-employer";
 import { findUserItemById } from "../../modules/AppUser/AppUserManagement/usecases/UserItem/find-user-item-by-id";
 import { findAllUserItemsByemployer } from "../../modules/AppUser/AppUserManagement/usecases/UserItem/find-all-by-employer";
@@ -34,33 +35,33 @@ appUserItemRouter.get("/user-item/all/employer", companyIsAuth, async (request, 
 })
 
 //activate uer items by employer
-appUserItemRouter.patch("/user-item/activate", companyIsAuth, async (request, response) => {
+appUserItemRouter.patch("/user-item/activate", companyIsAuth, requireRole(['collaborators']), async (request, response) => {
   await activateUserItemByEmployer.handle(request, response)
 })
 
 //ativate user items batch by employer
-appUserItemRouter.patch("/user-item/activate/batch", companyIsAuth, async (request, response) => {
+appUserItemRouter.patch("/user-item/activate/batch", companyIsAuth, requireRole(['collaborators']), async (request, response) => {
   await activateUserItemsBatchController.handle(request, response)
 })
 
 
 //update user item limit by employer
-appUserItemRouter.patch("/user-item/employer/limit", companyIsAuth, async (request, response) => {
+appUserItemRouter.patch("/user-item/employer/limit", companyIsAuth, requireRole(['collaborators']), async (request, response) => {
   await updateUserItemLimitController.handle(request, response)
 })
 
 //block or cancel user item by employer - TESTED
-appUserItemRouter.patch("/user-item/employer", companyIsAuth, async (request, response) => {
+appUserItemRouter.patch("/user-item/employer", companyIsAuth, requireRole(['collaborators']), async (request, response) => {
   await blockOrCancelUserItemByEmployer.handle(request, response)
 })
 
 //preview recharge order
-appUserItemRouter.get("/user-item/employer/preview-recharge/:item_uuid", companyIsAuth, async (request, response) => {
+appUserItemRouter.get("/user-item/employer/preview-recharge/:item_uuid", companyIsAuth, requireRole(['finances']), async (request, response) => {
   await previewRechargeOrderController.handle(request, response)
 })
 
 //create recharge order
-appUserItemRouter.post("/user-item/employer/recharge-order", companyIsAuth, async (request, response) => {
+appUserItemRouter.post("/user-item/employer/recharge-order", companyIsAuth, requireRole(['finances']), async (request, response) => {
   await createRechargeOrderController.handle(request, response)
 })
 

@@ -88,6 +88,7 @@ businessItemDetailsRouter.get("/business/item/details/:id/employer", companyIsAu
 businessItemDetailsRouter.get(
     "/business/item/details/:id/collaborators",
     companyIsAuth,
+    requireRole(['collaborators']),
     async (request, response) => {
         await listCollaboratorsByBenefitController.handle(request, response)
     }
