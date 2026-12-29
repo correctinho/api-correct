@@ -95,7 +95,7 @@ describe('E2E - Conferência diária de caixa', () => {
         it('saldo igual ao esperado: fecha (diferença zero), guarda as parcelas e não avisa o Slack', async () => {
             const r = await post(ta, { bank_balance_cents: EXPECTED });
             expect(r.status).toBe(201);
-            expect(r.body).toMatchObject({ status: 'OK', difference_cents: 0, bank_balance_cents: EXPECTED, expected_balance_cents: EXPECTED, checked_by: ids.admin, reference_date: day(todayBrt(new Date())) });
+            expect(r.body).toMatchObject({ status: 'OK', difference_cents: 0, bank_balance_cents: EXPECTED, expected_balance_cents: EXPECTED, coverage_cents: 2_000, checked_by: ids.admin, reference_date: day(todayBrt(new Date())) });
             expect(r.body.breakdown).toMatchObject({ user_wallets: 100_000, employers_receivable: 40_000 });
             expect(slack).not.toHaveBeenCalled();
             okUuid = r.body.uuid;
@@ -104,11 +104,27 @@ describe('E2E - Conferência diária de caixa', () => {
             const r = await post(ta, { bank_balance_cents: EXPECTED + 1_000, reference_date: day(new Date(todayBrt(new Date()).getTime() - 86_400_000)) });
             expect(r.status).toBe(201);
             expect(r.body).toMatchObject({ status: 'DIFFERENCE', difference_cents: 1_000 });
+            expect(r.body.coverage_cents).toBe(3_000); // banco 94.300 - (93.300 - 2.000 da conta Correct)
             expect(slack).toHaveBeenCalledTimes(1);
             expect(slack.mock.calls[0][1]).toContain('diferença');
+            expect(slack.mock.calls[0][1]).not.toContain('NÃO COBRE');
             diffUuid = r.body.uuid;
             const falta = await post(ta, { bank_balance_cents: EXPECTED - 2_500 });
-            expect(falta.body).toMatchObject({ status: 'DIFFERENCE', difference_cents: -2_500 });
+            expect(falta.body).toMatchObject({ status: 'DIFFERENCE', difference_cents: -2_500, coverage_cents: -500 }); // 90.800 - 91.300
+            expect(slack.mock.calls[1][1]).toContain('NÃO COBRE');
+            expect(String(slack.mock.calls[1][1]).replace(/\s/g, ' ')).toContain('faltam R$ 5,00');
+            await prismaClient.cashReconciliation.deleteMany({ where: { uuid: falta.body.uuid } });
+        });
+        it('cobertura negativa avisa o Slack mesmo sem diferença (conta Correct negativa)', async () => {
+            const acc = (await prismaClient.correctAccount.findFirst())!;
+            await prismaClient.correctAccount.update({ where: { uuid: acc.uuid }, data: { balance: -1_000 } });
+            slack.mockClear();
+            const exp = EXPECTED - 3_000; // conta Correct foi de 2.000 para -1.000
+            const r = await post(ta, { bank_balance_cents: exp });
+            expect(r.body).toMatchObject({ status: 'OK', difference_cents: 0, coverage_cents: -1_000 });
+            expect(slack).toHaveBeenCalledTimes(1);
+            expect(slack.mock.calls[0][1]).toContain('NÃO COBRE');
+            await prismaClient.correctAccount.update({ where: { uuid: acc.uuid }, data: { balance: 2_000 } });
         });
         it('o saldo esperado é recalculado a cada conferência (reflete mudanças no sistema)', async () => {
             await prismaClient.userItem.update({ where: { uuid: ids.wallet }, data: { balance: 101_000 } });

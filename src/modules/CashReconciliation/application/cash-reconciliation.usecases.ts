@@ -14,9 +14,16 @@ export function todayBrt(now: Date): Date {
 }
 
 const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
+/**
+ * Cobertura = saldo do banco - o que se deve a terceiros (usuários, parceiros, saques e pedidos em trânsito, já descontado o pós-pago a receber).
+ * É o saldo esperado sem a conta da Correct (receita da empresa). Negativa = o banco não cobre o que é de terceiros.
+ */
+export const coverageOf = (c: Pick<CashReconciliation, 'bank_balance' | 'expected_balance' | 'breakdown'>): number =>
+  c.bank_balance - (c.expected_balance - Number((c.breakdown as any)?.correct_account ?? 0));
+
 const view = (c: CashReconciliation, admins?: Map<string, string>) => ({
   uuid: c.uuid, reference_date: dateOnly(c.reference_date), bank_balance_cents: c.bank_balance, expected_balance_cents: c.expected_balance,
-  difference_cents: c.difference, status: c.difference === 0 ? 'OK' : c.note ? 'EXPLAINED' : 'DIFFERENCE',
+  difference_cents: c.difference, coverage_cents: coverageOf(c), status: c.difference === 0 ? 'OK' : c.note ? 'EXPLAINED' : 'DIFFERENCE',
   breakdown: c.breakdown, checked_by: c.checked_by, checked_by_name: admins?.get(c.checked_by) ?? null, created_at: c.created_at,
   note: c.note, explained_by_name: c.explained_by ? admins?.get(c.explained_by) ?? null : null, explained_at: c.explained_at,
 });
@@ -38,8 +45,10 @@ export class CashReconciliationUsecases {
       if (ref.getTime() > today.getTime()) throw new CustomError('A data da conferência não pode ser no futuro.', 400);
     }
     const created = await this.repo.create({ reference_date: ref, bank_balance: bank, checked_by: input.admin_uuid });
-    if (created.difference !== 0) {
-      const msg = `⚠️ *Conferência de caixa com diferença!*\n\n*Dia:* ${dateOnly(ref)}\n*Saldo no banco:* ${brl(bank)}\n*Saldo esperado pelo sistema:* ${brl(created.expected_balance)}\n*Diferença:* ${brl(created.difference)} (${created.difference > 0 ? 'sobra no banco' : 'falta no banco'})\n\n*Ação:* abra Caixa no painel admin, veja as parcelas e registre a explicação.`;
+    const coverage = coverageOf(created);
+    if (created.difference !== 0 || coverage < 0) {
+      const uncovered = coverage < 0 ? `🚨 *O BANCO NÃO COBRE O QUE É DE USUÁRIOS E PARCEIROS: faltam ${brl(-coverage)}.*\n\n` : '';
+      const msg = `${uncovered}⚠️ *Conferência de caixa ${created.difference !== 0 ? 'com diferença' : 'sem diferença, mas com cobertura negativa'}!*\n\n*Dia:* ${dateOnly(ref)}\n*Saldo no banco:* ${brl(bank)}\n*Saldo esperado pelo sistema:* ${brl(created.expected_balance)}\n*Diferença:* ${brl(created.difference)} (${created.difference > 0 ? 'sobra no banco' : created.difference < 0 ? 'falta no banco' : 'fechou'})\n*Cobertura (banco − o que é de terceiros):* ${brl(coverage)}\n\n*Ação:* abra Caixa no painel admin, veja as parcelas e registre a explicação.`;
       await this.slack.sendMessage(process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || '', msg).catch((e: any) => console.error('[CashReconciliation] Slack falhou:', e?.message));
     }
     return view(created, await this.repo.adminNames([created.checked_by]));

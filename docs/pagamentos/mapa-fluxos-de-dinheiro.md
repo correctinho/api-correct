@@ -299,6 +299,7 @@ O usuário do app tira dinheiro da carteira Correct pedindo um saque por Pix. **
 - A tela mostra cada parcela, para o financeiro entender de onde veio o número.
 
 **Resultado:** `diferença = banco − esperado`. Zero = "Fechou". Diferente de zero: registra, avisa o canal do Slack de alertas administrativos (`SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS`) e o financeiro **explica a diferença uma única vez** (10 a 500 caracteres).
+- **Cobertura** = saldo do banco − o que se deve a terceiros (o saldo esperado sem a conta da Correct, já com o pós-pago a receber descontado). Negativa = o banco não cobre o que é de usuários e parceiros: é o alarme principal. Calculada na hora a partir das parcelas guardadas (não é coluna). O Slack é avisado se houver diferença **ou** cobertura negativa (com destaque 🚨).
 - Cada conferência fica guardada (tabela `cash_reconciliations`: saldo do banco, esperado, diferença, parcelas, quem conferiu, data, explicação). **Nunca é editada nem apagada.** Pode haver mais de uma por dia (a de hoje é a que vale; a última fica no topo do histórico). Data no futuro é recusada; dia anterior pode ser informado.
 - A tela avisa quando a conferência de hoje (horário de Brasília) ainda não foi feita.
 - Tarifas do banco e saídas fora do sistema precisam virar lançamento de despesa na conta da Correct, senão a diferença persiste (explicar na tela até lançar).
