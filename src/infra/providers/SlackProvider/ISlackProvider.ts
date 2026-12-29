@@ -42,6 +42,7 @@ export interface ISlackProvider {
     sendBugAlert(errorContent: any): Promise<void>;
     sendRechargeOrderAlert(companyName: string, orderUuid: string): Promise<void>;
     sendInvoiceProofAlert(companyName: string, referenceMonth: string, invoiceUuid: string): Promise<void>;
+    sendWithdrawalAlert(userName: string, amountText: string, withdrawalUuid: string): Promise<void>;
     sendDocumentAnalysisAlert(input: DocumentAnalysisAlertInput): Promise<void>;
     postTicketToSlack(input: PostTicketSlackInput): Promise<PostTicketSlackResult | null>;
     postMessageToThread(channel: string, thread_ts: string, message: string): Promise<void>;

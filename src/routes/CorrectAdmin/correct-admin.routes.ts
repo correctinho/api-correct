@@ -27,6 +27,8 @@ import { ListInvoicesUsecase } from "../../modules/Invoices/application/usecases
 import { PayInvoiceUsecase } from "../../modules/Invoices/application/usecases/pay-invoice.usecase";
 import { ListInvoicesController } from "../../modules/Invoices/presentation/controllers/list-invoices.controller";
 import { invoiceProofController } from "../../modules/Invoices/presentation/invoice-proof.factory";
+import { withdrawalsController } from "../../modules/Withdrawals/presentation/withdrawals.factory";
+import { receiveWithdrawalProofFile } from "../../modules/Withdrawals/presentation/withdrawals.controller";
 import { manualCreditsController } from "../../modules/ManualCredits/presentation/manual-credits.factory";
 import { InvoiceAlertController } from "../../modules/Invoices/presentation/controllers/invoice-alert.controller";
 import { SetPostpaidSuspensionUsecase } from "../../modules/Invoices/application/usecases/set-postpaid-suspension.usecase";
@@ -147,6 +149,11 @@ correctAdminRouter.get("/admin/invoices/:uuid/export.pdf", correctIsAuth, requir
 // comprovantes de pagamento enviados pela empresa: ver (com link temporário) e recusar com motivo; confirmar = pagar a fatura
 correctAdminRouter.get("/admin/invoices/:uuid/proofs", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.listByAdmin(req, res))
 correctAdminRouter.patch("/admin/invoice-proofs/:uuid/reject", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.rejectByAdmin(req, res))
+
+// saques da carteira Correct (pedido feito no app; o financeiro paga o Pix por fora e marca como pago aqui)
+correctAdminRouter.get("/admin/withdrawals", correctIsAuth, requireCorrectAdmin, (req, res) => withdrawalsController.adminList(req, res))
+correctAdminRouter.post("/admin/withdrawals/:uuid/pay", correctIsAuth, requireCorrectAdmin, receiveWithdrawalProofFile, (req, res) => withdrawalsController.pay(req, res))
+correctAdminRouter.post("/admin/withdrawals/:uuid/reject", correctIsAuth, requireCorrectAdmin, (req, res) => withdrawalsController.reject(req, res))
 
 // crédito manual na carteira Correct de um usuário (só admin Correct; acima do teto precisa de outro admin)
 correctAdminRouter.post("/admin/manual-credits", correctIsAuth, requireCorrectAdmin, (req, res) => manualCreditsController.create(req, res))

@@ -165,6 +165,18 @@ export async function runReconciliation(db: Db = prismaClient, now: Date = new D
           explanation: 'Crédito acima do teto que ninguém aprovou nem recusou. Nada foi movimentado; vale decidir.' },
         `SELECT COUNT(*)::int AS count FROM manual_credits m WHERE m.status = 'PENDING_APPROVAL' AND m.created_at < NOW() - INTERVAL '3 days'`,
         `SELECT m.uuid, m.user_info_uuid, m.amount, m.created_by, m.created_at FROM manual_credits m WHERE m.status = 'PENDING_APPROVAL' AND m.created_at < NOW() - INTERVAL '3 days' ORDER BY m.created_at`));
+    // Saque: o extrato da carteira tem de bater com a situação do pedido (reserva sempre; devolução só se recusado/cancelado).
+    const wBad = `FROM wallet_withdrawals w WHERE NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.related_withdrawal_uuid = w.uuid AND h.event_type = 'WITHDRAWAL_REQUESTED' AND h.amount = -w.amount) OR (w.status IN ('REJECTED','CANCELLED') AND NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.related_withdrawal_uuid = w.uuid AND h.event_type = 'WITHDRAWAL_REVERSED' AND h.amount = w.amount)) OR (w.status IN ('REQUESTED','PAID') AND EXISTS (SELECT 1 FROM user_item_history h WHERE h.related_withdrawal_uuid = w.uuid AND h.event_type = 'WITHDRAWAL_REVERSED')) OR (w.status = 'PAID' AND w.proof_path IS NULL)`;
+    out.push(await finding(db,
+        { code: 'SAQUE_SEM_EXTRATO_COERENTE', title: 'Saque com extrato incoerente com a situação do pedido', severity: 'erro',
+          explanation: 'Todo saque precisa da linha de reserva na carteira; recusado/cancelado precisa da devolução; solicitado/pago não pode ter devolução; pago precisa de comprovante.' },
+        `SELECT COUNT(*)::int AS count ${wBad}`,
+        `SELECT w.uuid, w.user_info_uuid, w.amount, w.status, w.requested_at ${wBad} ORDER BY w.requested_at DESC`));
+    out.push(await finding(db,
+        { code: 'SAQUE_ATRASADO', title: 'Saque solicitado passou do prazo de pagamento', severity: 'info',
+          explanation: 'Pedido ainda Solicitado depois do prazo mostrado ao usuário (2 dias úteis). O financeiro precisa pagar ou recusar.' },
+        `SELECT COUNT(*)::int AS count FROM wallet_withdrawals w WHERE w.status = 'REQUESTED' AND w.due_at < NOW()`,
+        `SELECT w.uuid, w.user_info_uuid, w.amount, w.requested_at, w.due_at FROM wallet_withdrawals w WHERE w.status = 'REQUESTED' AND w.due_at < NOW() ORDER BY w.due_at`));
     return out;
 }
 

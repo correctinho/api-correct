@@ -42,6 +42,12 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | GET | `/admin/invoices` | Admin Correct |
 | PATCH | `/admin/invoices/:uuid/pay` | Admin Correct |
 | PATCH | `/admin/invoices/:uuid/due-date` | Admin Correct (ajusta o vencimento de fatura em aberto) |
+| POST | `/app-user/withdrawals` | App (pede saque da carteira Correct: `amount_cents`, `pix_key_type`, `pix_key`, `incoming_pin`) |
+| GET | `/app-user/withdrawals` | App (histórico, limites e se há pedido em aberto) |
+| POST | `/app-user/withdrawals/:uuid/cancel` | App (cancela enquanto Solicitado; valor volta) |
+| GET | `/admin/withdrawals` | Admin Correct (lista, filtro `status`) |
+| POST | `/admin/withdrawals/:uuid/pay` | Admin Correct (marca pago; arquivo `file` = comprovante do Pix) |
+| POST | `/admin/withdrawals/:uuid/reject` | Admin Correct (recusa com motivo; valor volta) |
 | POST | `/admin/manual-credits` | Admin Correct (credita a carteira Correct de um usuário; acima de R$ 5.000 aguarda outro admin) |
 | GET | `/admin/manual-credits` | Admin Correct (lista, filtro `status`) |
 | POST | `/admin/manual-credits/:uuid/approve` | Admin Correct (outro admin aprova e o dinheiro se move) |

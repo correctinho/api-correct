@@ -273,3 +273,19 @@ O admin da Correct leva dinheiro da **conta da Correct** para a **carteira Corre
 - **Telas:** painel admin, botão "Creditar carteira" no usuário (com confirmação) e página "Créditos manuais" (lista, aprovar/recusar, relatório CSV do mês). App: o extrato mostra "Crédito da Correct" (precisa do app atualizado; sem isso aparece como "Movimentação").
 - **Ainda em aberto:** ajuste de **débito** para corrigir um crédito errado (hoje se corrige com o saque do usuário) e a forma de abastecer o saldo da conta da Correct quando entra dinheiro por fora do sistema.
 - Testes: `src/tests/e2e/Payments/manual-credit.e2e-spec.ts`.
+
+## 16. Saque da carteira Correct (2026-12-29)
+
+O usuário do app tira dinheiro da carteira Correct pedindo um saque por Pix. **O pagamento é manual**: a API do banco só recebe dinheiro, então o financeiro da Correct faz o Pix pelo internet banking e marca o pedido como pago no painel admin. Regras confirmadas em `docs/pagamentos/processos-manuais.md`, seção 3.
+
+- **Tabela** `wallet_withdrawals` (valor em centavos > 0, tipo e chave Pix, status `REQUESTED` / `PAID` / `REJECTED` / `CANCELLED`, prazo `due_at`, quem decidiu e quando, motivo da recusa, comprovante no bucket privado). O banco garante **um único pedido `REQUESTED` por usuário** (índice parcial), além da trava na aplicação.
+- **Pedido** (`POST /app-user/withdrawals`: `amount_cents`, `pix_key_type`, `pix_key`, `incoming_pin`): confere PIN (mesmo limite de tentativas dos pagamentos), usuário ativo, mínimo R$ 10,00, máximo R$ 1.000,00 por saque e R$ 2.000,00 por dia (conta pedidos em aberto e pagos, dia de Brasília), um pedido em aberto por vez. Numa transação: **debita a carteira Correct só se houver saldo** (extrato `WITHDRAWAL_REQUESTED`, negativo) e cria o pedido. Avisa o financeiro no Slack.
+- **Chave Pix:** tipo CPF precisa ser o CPF do próprio usuário; e-mail, telefone e chave aleatória têm só o formato validado (o admin confere antes de pagar).
+- **Prazo mostrado:** 2 dias úteis (pedido de fim de semana ou depois das 18h conta do próximo dia útil; feriados não entram).
+- **Pagar** (`POST /admin/withdrawals/:uuid/pay`, arquivo `file` PDF/JPG/PNG até 5 MB): só se ainda estiver Solicitado; guarda quem pagou, quando e o comprovante; usuário recebe push. O dinheiro **já tinha saído** da carteira no pedido, então não há novo lançamento na carteira.
+- **Recusar** (`POST /admin/withdrawals/:uuid/reject`, `reason`) e **cancelar pelo usuário** (`POST /app-user/withdrawals/:uuid/cancel`): só se ainda estiver Solicitado; na mesma transação o valor volta à carteira (extrato `WITHDRAWAL_REVERSED`, positivo). Pagar x recusar ao mesmo tempo: só um vale; o dinheiro nunca some nem duplica.
+- **Consulta:** `GET /app-user/withdrawals` (histórico e limites) e `GET /admin/withdrawals?status=`.
+- **Conferência** (`reconciliation-report`): `SAQUE_SEM_EXTRATO_COERENTE` (erro: falta reserva, falta devolução de recusado/cancelado, devolução em pedido solicitado/pago, pago sem comprovante) e `SAQUE_ATRASADO` (info: passou do prazo).
+- **Telas:** painel admin, menu "Saques" (copiar chave, marcar como pago com comprovante, recusar com motivo); app, botão "Sacar por Pix" na carteira Correct, com histórico e cancelamento. Extrato do app mostra os novos eventos (precisa do app atualizado).
+- **Ainda em aberto:** o saque tira dinheiro do banco, então a conferência de caixa (etapa 5) deve considerar saques pagos; saque do saldo de **parceiro** não existe; avaliação jurídica/BACEN de guardar saldo e permitir saque (lembrete ao usuário).
+- Testes: `src/tests/e2e/Payments/wallet-withdrawal.e2e-spec.ts`.

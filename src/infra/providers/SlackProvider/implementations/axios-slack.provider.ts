@@ -46,6 +46,12 @@ export class AxiosSlackProvider implements ISlackProvider {
         await this.sendMessage(webhookUrl, message);
     }
 
+    async sendWithdrawalAlert(userName: string, amountText: string, withdrawalUuid: string): Promise<void> {
+        const webhookUrl = process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
+        const message = `💸 *Saque solicitado!*\n\n*Usuário:* ${userName}\n*Valor:* ${amountText}\n*Pedido:* ${withdrawalUuid}\n\n*Ação:* faça o Pix pelo internet banking e marque como pago no painel admin (Saques), anexando o comprovante.`;
+        await this.sendMessage(webhookUrl, message);
+    }
+
     async sendDocumentAnalysisAlert(input: DocumentAnalysisAlertInput): Promise<void> {
         const webhookUrl = process.env.SLACK_WEBHOOK_REGISTRATIONS || process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
         const cleanDoc = input.document.replace(/\D/g, '');
