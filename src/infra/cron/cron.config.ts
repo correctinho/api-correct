@@ -1,5 +1,6 @@
 import { expireSubscriptionsJob, processGracePeriodJob } from '../../modules/CronJobs/Subscriptions';
 import { generateEmployerInvoicesJob } from '../../modules/CronJobs/Invoices/GenerateInvoicesJob';
+import { markOverdueInvoicesJob } from '../../modules/CronJobs/Invoices/MarkOverdueInvoicesJob';
 import { expireEcommerceOrdersJob } from '../../modules/CronJobs/Ecommerce';
 import { releasePartnerCreditsJob } from '../../modules/CronJobs/Payments';
 import { prismaClient } from '../databases/prisma.config';
@@ -28,6 +29,8 @@ export function setupCronJobs(): void {
 
   // Job 2: Geração de faturas para empregadores (Billing loop)
   cronManager.registerJob(generateEmployerInvoicesJob);
+  // Job 2.5: Marcar como vencidas as faturas em aberto cujo vencimento passou e avisar os administradores
+  cronManager.registerJob(markOverdueInvoicesJob);
   // Job 3: Expirar pedidos de entrega (prazo da loja e corrida sem entregador)
   cronManager.registerJob(expireEcommerceOrdersJob);
   // Job 4: Liberar para o saldo da loja os créditos cuja data de acerto chegou

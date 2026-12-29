@@ -26,6 +26,9 @@ import { InvoicesPrismaRepository } from "../../modules/Invoices/infra/databases
 import { ListInvoicesUsecase } from "../../modules/Invoices/application/usecases/list-invoices.usecase";
 import { PayInvoiceUsecase } from "../../modules/Invoices/application/usecases/pay-invoice.usecase";
 import { ListInvoicesController } from "../../modules/Invoices/presentation/controllers/list-invoices.controller";
+import { InvoiceDueDateController } from "../../modules/Invoices/presentation/controllers/invoice-due-date.controller";
+import { UpdateInvoiceDueDateUsecase } from "../../modules/Invoices/application/usecases/update-invoice-due-date.usecase";
+import { UpdateCompanyInvoiceDueDaysUsecase } from "../../modules/Invoices/application/usecases/update-company-invoice-due-days.usecase";
 import { PayInvoiceController } from "../../modules/Invoices/presentation/controllers/pay-invoice.controller";
 import { updatePartnerTaxesController } from "../../modules/Company/PartnerConfig/usecases/update-partner-taxes";
 import { getDashboardStatsController } from "../../modules/Dashboard/usecases/get-dashboard-stats";
@@ -41,6 +44,7 @@ const listInvoicesUsecase = new ListInvoicesUsecase(invoicesRepository);
 const payInvoiceUsecase = new PayInvoiceUsecase(invoicesRepository);
 const listInvoicesController = new ListInvoicesController(listInvoicesUsecase);
 const payInvoiceController = new PayInvoiceController(payInvoiceUsecase);
+const invoiceDueDateController = new InvoiceDueDateController(new UpdateInvoiceDueDateUsecase(invoicesRepository), new UpdateCompanyInvoiceDueDaysUsecase(invoicesRepository));
 
 import { generateEmployerInvoicesJob } from "../../modules/CronJobs/Invoices/GenerateInvoicesJob";
 
@@ -138,6 +142,10 @@ correctAdminRouter.get("/admin/invoices/:uuid/export.pdf", correctIsAuth, requir
 correctAdminRouter.patch("/admin/invoices/:uuid/pay", correctIsAuth, requireCorrectAdmin, async (req, res) => {
   await payInvoiceController.handle(req, res)
 })
+
+// invoice due date: adjust one invoice, or set the company's default term (days after cycle close) for the next invoices
+correctAdminRouter.patch("/admin/invoices/:uuid/due-date", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceDueDateController.setInvoiceDueDate(req, res))
+correctAdminRouter.patch("/admin/companies/:uuid/invoice-due-days", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceDueDateController.setCompanyDueDays(req, res))
 
 // update partner fees
 correctAdminRouter.patch("/admin/partners/:uuid/fees", correctIsAuth, async (request, response) => {

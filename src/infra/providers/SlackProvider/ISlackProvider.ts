@@ -28,7 +28,15 @@ export interface SlackThreadReply {
     isBot: boolean;
 }
 
+export interface InvoiceOverdueAlertItem {
+    companyName: string;
+    referenceMonth: string;
+    amountCents: number;
+    dueDateLabel: string; // data do vencimento já no fuso da empresa (dd/MM/aaaa)
+}
+
 export interface ISlackProvider {
+    sendInvoiceOverdueAlert(items: InvoiceOverdueAlertItem[]): Promise<void>;
     sendMessage(channelWebhookUrl: string, message: string): Promise<void>;
     sendMassRegistrationAlert(companyName: string, requestUuid: string): Promise<void>;
     sendBugAlert(errorContent: any): Promise<void>;

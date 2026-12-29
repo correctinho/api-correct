@@ -16,6 +16,7 @@ export interface GetEmployerDetailsOutputDto {
   phone_2: string;
   payroll_closing_day: number;
   txt_delivery_day: number;
+  invoice_due_days: number; // prazo da fatura (dias após o fechamento do ciclo)
   colaborators_number: number;
   classification: string;
   status: string;

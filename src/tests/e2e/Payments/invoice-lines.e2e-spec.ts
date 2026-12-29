@@ -22,8 +22,16 @@ describe('computeInvoiceCycle (cálculo do ciclo, independente do fuso do servid
         const c = computeInvoiceCycle(RUN_AT, 'America/Campo_Grande', 5, 4)!;
         expect(c.start.toISOString()).toBe('2026-04-05T04:00:00.000Z');
         expect(c.end.toISOString()).toBe('2026-05-05T03:59:59.999Z');
-        expect(c.due.toISOString()).toBe('2026-05-06T03:59:59.999Z'); // fim do dia seguinte ao fechamento
+        expect(c.due.toISOString()).toBe('2026-05-10T03:59:59.999Z'); // padrão: 5 dias corridos após o fechamento (fim do dia 9)
         expect(c.referenceMonth).toBe('05/2026');
+    });
+    it('o prazo de vencimento é por empresa: 1 dia, 10 dias, e prazo inválido cai no padrão', () => {
+        const due = (d?: number) => computeInvoiceCycle(RUN_AT, 'America/Campo_Grande', 5, 4, d)!.due.toISOString();
+        expect(due(1)).toBe('2026-05-06T03:59:59.999Z');
+        expect(due(10)).toBe('2026-05-15T03:59:59.999Z');
+        expect(due(0)).toBe('2026-05-05T03:59:59.999Z'); // vence no próprio dia do fechamento
+        expect(due(-3)).toBe('2026-05-10T03:59:59.999Z');
+        expect(due(2.5)).toBe('2026-05-10T03:59:59.999Z');
     });
     it('mesmo ciclo em Brasília (fuso diferente): os limites acompanham o fuso da empresa', () => {
         const c = computeInvoiceCycle(RUN_AT, 'America/Sao_Paulo', 5, 4)!;

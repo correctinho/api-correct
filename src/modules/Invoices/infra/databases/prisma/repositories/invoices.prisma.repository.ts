@@ -69,6 +69,26 @@ export class InvoicesPrismaRepository implements IInvoicesRepository {
     });
   }
 
+  async setInvoiceDueDate(uuid: string, dueDate: Date, status: 'PENDING' | 'OVERDUE'): Promise<EmployerInvoice | null> {
+    const updated = await prismaClient.employerInvoice.updateMany({
+      where: { uuid, status: { in: [InvoiceStatus.PENDING, InvoiceStatus.OVERDUE] } },
+      data: { due_date: dueDate, status },
+    });
+    if (updated.count === 0) return null;
+    return prismaClient.employerInvoice.findUniqueOrThrow({ where: { uuid } });
+  }
+
+  async findCompanyForInvoicing(businessInfoUuid: string) {
+    return prismaClient.businessInfo.findUnique({
+      where: { uuid: businessInfoUuid },
+      select: { uuid: true, timezone: true, invoice_due_days: true, business_type: true },
+    });
+  }
+
+  async setCompanyInvoiceDueDays(businessInfoUuid: string, days: number): Promise<void> {
+    await prismaClient.businessInfo.update({ where: { uuid: businessInfoUuid }, data: { invoice_due_days: days } });
+  }
+
   async payInvoice(uuid: string): Promise<EmployerInvoice> {
     // Condicional: só faturas pendentes ou vencidas viram pagas (cancelada e já paga não), mesmo com cliques simultâneos.
     const updated = await prismaClient.employerInvoice.updateMany({

@@ -5,7 +5,7 @@ export interface InvoiceCycle {
     start: Date;
     /** Último instante do ciclo (23:59:59.999 do dia de fechamento, no fuso da empresa). */
     end: Date;
-    /** Vencimento: fim do dia seguinte ao fechamento, no fuso da empresa. */
+    /** Vencimento (referência interna): fim do dia que fica `dueDays` dias corridos após o fechamento, no fuso da empresa. */
     due: Date;
     referenceMonth: string; // "MM/AAAA" do mês em que o ciclo fechou
 }
@@ -17,7 +17,9 @@ const daysIn = (year: number, month1: number) => new Date(Date.UTC(year, month1,
  * Calcula o ciclo que fechou "ontem" no fuso da empresa, ou null se nenhum ciclo fechou ontem.
  * Independe do fuso do servidor: as datas são montadas no fuso da empresa e convertidas para instantes.
  */
-export function computeInvoiceCycle(now: Date, timezone: string, cycleStartDay: number, cycleEndDay: number): InvoiceCycle | null {
+export const DEFAULT_INVOICE_DUE_DAYS = 5;
+
+export function computeInvoiceCycle(now: Date, timezone: string, cycleStartDay: number, cycleEndDay: number, dueDays: number = DEFAULT_INVOICE_DUE_DAYS): InvoiceCycle | null {
     // Data de hoje no fuso da empresa (AAAA-MM-DD) e a de ontem.
     const [ty, tm, td] = formatInTimeZone(now, timezone, 'yyyy-MM-dd').split('-').map(Number);
     const yesterday = new Date(Date.UTC(ty, tm - 1, td - 1));
@@ -42,7 +44,10 @@ export function computeInvoiceCycle(now: Date, timezone: string, cycleStartDay: 
 
     const start = fromZonedTime(`${startYear}-${pad(startMonth)}-${pad(startDay)}T00:00:00.000`, timezone);
     const end = fromZonedTime(`${endYear}-${pad(endMonth)}-${pad(endDay)}T23:59:59.999`, timezone);
-    const due = fromZonedTime(`${ty}-${pad(tm)}-${pad(td)}T23:59:59.999`, timezone);
+    // Vencimento: fim do dia (fechamento + dueDays). Prazo inválido (negativo ou não inteiro) cai no padrão.
+    const days = Number.isInteger(dueDays) && dueDays >= 0 ? dueDays : DEFAULT_INVOICE_DUE_DAYS;
+    const dueDay = new Date(Date.UTC(endYear, endMonth - 1, endDay + days));
+    const due = fromZonedTime(`${dueDay.getUTCFullYear()}-${pad(dueDay.getUTCMonth() + 1)}-${pad(dueDay.getUTCDate())}T23:59:59.999`, timezone);
 
     return { start, end, due, referenceMonth: `${pad(endMonth)}/${endYear}` };
 }

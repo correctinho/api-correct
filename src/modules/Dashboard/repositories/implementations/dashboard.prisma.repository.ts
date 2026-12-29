@@ -23,7 +23,7 @@ export class DashboardPrismaRepository implements IDashboardRepository {
         total_amount: true,
       },
       where: {
-        status: InvoiceStatus.PENDING,
+        status: { in: [InvoiceStatus.PENDING, InvoiceStatus.OVERDUE] },
         due_date: {
           lt: currentDate,
         },

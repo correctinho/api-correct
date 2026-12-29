@@ -123,12 +123,12 @@ Testes: `src/tests/e2e/Payments/postpaid.e2e-spec.ts`. Os `it.failing` descrevem
 | --- | --- | --- |
 | 1 | Plataforma recebia a taxa bruta e o usuário também recebia o cashback da plataforma (R$ 1,00 a mais por R$ 100). **Corrigido em 2026-12-26** após confirmação: a plataforma dá cashback também no pós-pago e recebe a taxa líquida | Alta |
 | 2 | **(Corrigido: `ReleasePartnerCreditsJob`, ainda sem a condição de fatura paga)** Nada convertia o crédito pendente da loja (`PartnerCredit` PENDING) em saldo disponível.** `settle()` só existe na entidade; não há job nem rota. A loja nunca recebe o pós-pago | Alta |
-| 3 | Pagar a fatura só grava `PAID`: não libera crédito de loja, não confere valor nem origem; nenhum job marca `OVERDUE` | Alta (consequência de 2) |
+| 3 | Pagar a fatura só grava `PAID`: não libera crédito de loja, não confere valor nem origem; ~~nenhum job marca `OVERDUE`~~ (corrigido, seção 13) | Alta (consequência de 2) |
 | 4 | **Corrigido:** `/admin/invoices` agora exige administrador (a taxa de cadastro do parceiro usa outra rota, liberada ao vendedor) | Alta |
 | 5 | Fatura `CANCELED` pode ser marcada como paga | Média |
 | 6 | Controller de pagar fatura (e outros 9 de 208) sem tratamento de erro; `express-async-errors` instalado mas nunca carregado: erro 400/404 trava a requisição sem resposta | Média |
 | 7 | Data de acerto da loja usa o dia do servidor (UTC), enquanto a fatura usa o fuso da empresa: compra entre ~20h e 24h (Campo Grande) no dia do corte cai no ciclo seguinte na loja e no ciclo certo na fatura | Média |
-| 8 | Vencimento da fatura é 1 dia após o fechamento; comentário diz 5 dias | Baixa (definir) |
+| 8 | **Corrigido em 2026-12-28 (seção 13):** vencimento por empresa (padrão 5 dias), rotina que marca vencida e ajuste manual da data | OK |
 | 9 | Renovação de limite grava saldo absoluto e roda mesmo sem a fatura paga | Média (regra a confirmar) |
 | 10 | Dia de corte ausente bloqueia a compra (404): comportamento seguro, coberto por teste | OK |
 
@@ -231,3 +231,14 @@ Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferi
 - Reativar um benefício pós-pago `cancelled` continua proibido (recontratação precisa de decisão de produto).
 - **Regra de ouro do saldo de benefício (item 8 concluído em 2026-12-28):** o saldo de `user_item` só muda por operação atômica que grava extrato (débito guardado, crédito de ativação, troca de limite, virada de ciclo, estorno, cashback, recarga, TEI, fatura). Os métodos genéricos do repositório (`upsert`, `create`, `update`) e os `upsert` dos cadastros de colaborador/assinatura **não gravam mais o saldo** (criam com 0 e nunca regravam no update; antes, a atualização por planilha podia zerar o saldo de quem já existia). Item de assinatura é acesso ao serviço e não carrega saldo. A conciliação passou a acusar `BENEFICIO_COM_SALDO_SEM_EXTRATO` (saldo sem nenhuma linha de extrato) além de `SALDO_DIFERE_DO_EXTRATO`; em dados antigos podem aparecer casos de antes desta regra.
 
+## 13. Vencimento da fatura do empregador (2026-12-28)
+
+**O vencimento do sistema é uma referência interna, sem valor jurídico.** O documento de cobrança (boleto ou Pix) é emitido à mão e tem a sua própria data; atraso não negativa a empresa em órgão de proteção ao crédito. Por isso o sistema registra e avisa, mas não cobra, não multa e não bloqueia ninguém.
+
+- **Prazo por empresa:** campo `business_data.invoice_due_days` (padrão 5; vale de 0 a 90). A fatura vence no fim do dia (fechamento + N dias corridos), no fuso da empresa. Mudar o prazo vale só para as próximas faturas. Admin: `PATCH /admin/companies/:uuid/invoice-due-days` (`{ invoice_due_days }`), só empresa empregadora.
+- **Ajuste de uma fatura:** `PATCH /admin/invoices/:uuid/due-date` (`{ due_date: "AAAA-MM-DD" }`), para casar com a data do boleto/Pix emitido. Só fatura em aberto (pendente ou vencida). Data futura devolve a fatura a pendente; data já passada não muda o status na hora (a rotina marca).
+- **Rotina `MarkOverdueInvoicesJob`** (diária, 06:30 UTC, depois da geração de faturas; HTTP `POST /cron/invoices/mark-overdue`): muda `PENDING` com vencimento passado para `OVERDUE` (condicional, repetir não avisa duas vezes) e manda um aviso agrupado no Slack dos administradores. Falha no Slack não desfaz o status.
+- **Pagar** continua manual pelo admin (`PATCH /admin/invoices/:uuid/pay`) e aceita fatura pendente ou vencida.
+- O "valor em atraso" do painel do admin passou a somar também as faturas já marcadas como vencidas.
+- **Decisões em aberto:** aviso ao RH da empresa (e-mail/painel) e bloqueio automático de compras novas após X dias de atraso ficaram para depois, junto com o pagamento por Pix.
+- Testes: `src/tests/e2e/Payments/invoice-due-date.e2e-spec.ts` e `invoice-lines.e2e-spec.ts`.

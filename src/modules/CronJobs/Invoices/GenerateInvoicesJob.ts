@@ -42,7 +42,7 @@ export class GenerateEmployerInvoicesJob implements ICronJob {
       for (const detail of details) {
         try {
           const timezone = (detail.BusinessInfo as any).timezone || 'America/Campo_Grande';
-          const cycle = computeInvoiceCycle(now, timezone, detail.cycle_start_day!, detail.cycle_end_day!);
+          const cycle = computeInvoiceCycle(now, timezone, detail.cycle_start_day!, detail.cycle_end_day!, (detail.BusinessInfo as any).invoice_due_days);
           if (!cycle) continue;
           const key = `${detail.business_info_uuid}|${cycle.start.toISOString()}|${cycle.end.toISOString()}`;
           const group = groups.get(key) ?? { businessInfoUuid: detail.business_info_uuid, companyName: detail.BusinessInfo.fantasy_name, cycle, details: [] as typeof details };

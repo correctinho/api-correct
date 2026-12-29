@@ -43,6 +43,7 @@ class OutputMapper {
       phone_2: employerDB.phone_2,
       payroll_closing_day: employerDB.payroll_closing_day,
       txt_delivery_day: employerDB.txt_delivery_day,
+      invoice_due_days: (employerDB as any).invoice_due_days ?? 5,
       colaborators_number: employerDB.colaborators_number,
       classification: employerDB.classification,
       status: employerDB.status,

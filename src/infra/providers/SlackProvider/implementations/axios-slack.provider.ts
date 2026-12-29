@@ -1,5 +1,5 @@
 import axios from "axios";
-import { ISlackProvider, PostTicketSlackInput, PostTicketSlackResult, SlackThreadReply, DocumentAnalysisAlertInput } from "../ISlackProvider";
+import { ISlackProvider, PostTicketSlackInput, PostTicketSlackResult, SlackThreadReply, DocumentAnalysisAlertInput, InvoiceOverdueAlertItem } from "../ISlackProvider";
 
 export class AxiosSlackProvider implements ISlackProvider {
 
@@ -10,6 +10,15 @@ export class AxiosSlackProvider implements ISlackProvider {
         } catch (error) {
             console.error("Slack Notification Error:", error);
         }
+    }
+
+    async sendInvoiceOverdueAlert(items: InvoiceOverdueAlertItem[]): Promise<void> {
+        const webhookUrl = process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
+        const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const lines = items.slice(0, 20).map((i) => `• ${i.companyName} — fatura ${i.referenceMonth}, ${brl(i.amountCents)}, venceu em ${i.dueDateLabel}`);
+        const more = items.length > 20 ? `\n… e mais ${items.length - 20}` : '';
+        const message = `⏰ *Faturas de empregadores vencidas (${items.length})*\n${lines.join('\n')}${more}\n\nO vencimento do sistema é referência interna: confira o boleto/Pix emitido e cobre a empresa.`;
+        await this.sendMessage(webhookUrl, message);
     }
 
     async sendMassRegistrationAlert(companyName: string, requestUuid: string): Promise<void> {
