@@ -40,6 +40,12 @@ export class AxiosSlackProvider implements ISlackProvider {
         await this.sendMessage(webhookUrl, message);
     }
 
+    async sendInvoiceProofAlert(companyName: string, referenceMonth: string, invoiceUuid: string): Promise<void> {
+        const webhookUrl = process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
+        const message = `🧾 *Comprovante de fatura recebido!*\n\n*Empresa:* ${companyName}\n*Fatura:* ${referenceMonth} (${invoiceUuid})\n\n*Ação:* confira o comprovante com o extrato bancário no painel Correct Admin > Faturamento e confirme o pagamento ou recuse com motivo.`;
+        await this.sendMessage(webhookUrl, message);
+    }
+
     async sendDocumentAnalysisAlert(input: DocumentAnalysisAlertInput): Promise<void> {
         const webhookUrl = process.env.SLACK_WEBHOOK_REGISTRATIONS || process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
         const cleanDoc = input.document.replace(/\D/g, '');

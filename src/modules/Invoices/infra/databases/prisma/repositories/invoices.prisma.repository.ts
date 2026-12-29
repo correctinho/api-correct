@@ -52,6 +52,7 @@ export class InvoicesPrismaRepository implements IInvoicesRepository {
               timezone: true,
             },
           },
+          Proofs: { select: { status: true, reject_reason: true, reviewed_at: true }, orderBy: { created_at: 'desc' } },
         },
         orderBy: {
           created_at: "desc",
@@ -121,19 +122,24 @@ export class InvoicesPrismaRepository implements IInvoicesRepository {
     };
   }
 
-  async payInvoice(uuid: string): Promise<EmployerInvoice> {
-    // Condicional: só faturas pendentes ou vencidas viram pagas (cancelada e já paga não), mesmo com cliques simultâneos.
-    const updated = await prismaClient.employerInvoice.updateMany({
-      where: { uuid, status: { in: [InvoiceStatus.PENDING, InvoiceStatus.OVERDUE] } },
-      data: {
-        status: InvoiceStatus.PAID,
-        paid_at: new Date(),
-      },
+  async payInvoice(uuid: string, adminUuid?: string): Promise<EmployerInvoice> {
+    return prismaClient.$transaction(async (tx) => {
+      const now = new Date();
+      // Condicional: só faturas pendentes ou vencidas viram pagas (cancelada e já paga não), mesmo com cliques simultâneos.
+      const updated = await tx.employerInvoice.updateMany({
+        where: { uuid, status: { in: [InvoiceStatus.PENDING, InvoiceStatus.OVERDUE] } },
+        data: { status: InvoiceStatus.PAID, paid_at: now, paid_confirmed_by: adminUuid ?? null },
+      });
+      if (updated.count === 0) {
+        throw new CustomError('Esta fatura não pode ser marcada como paga (já paga ou cancelada).', 400);
+      }
+      // Os comprovantes que estavam em conferência passam a "aprovados" junto com o pagamento.
+      await tx.employerInvoiceProof.updateMany({
+        where: { invoice_uuid: uuid, status: 'PENDING' },
+        data: { status: 'APPROVED', reviewed_by: adminUuid ?? null, reviewed_at: now },
+      });
+      return tx.employerInvoice.findUniqueOrThrow({ where: { uuid } });
     });
-    if (updated.count === 0) {
-      throw new CustomError('Esta fatura não pode ser marcada como paga (já paga ou cancelada).', 400);
-    }
-    return prismaClient.employerInvoice.findUniqueOrThrow({ where: { uuid } });
   }
 }
 

@@ -1,3 +1,5 @@
+import { invoiceProofController } from "../../modules/Invoices/presentation/invoice-proof.factory";
+import { receiveInvoiceProofFile } from "../../modules/Invoices/presentation/controllers/invoice-proof.controller";
 import { InvoiceAlertController } from "../../modules/Invoices/presentation/controllers/invoice-alert.controller";
 import { GetInvoiceAlertUsecase } from "../../modules/Invoices/application/usecases/get-invoice-alert.usecase";
 import { SetPostpaidSuspensionUsecase } from "../../modules/Invoices/application/usecases/set-postpaid-suspension.usecase";
@@ -143,6 +145,10 @@ businessItemDetailsRouter.get("/business/invoices", companyIsAuth, requireRole([
 
 // Aviso no painel do empregador: fatura vencida e/ou compras do pós-pago suspensas (só Financeiro). Declarada antes de /business/invoices/:uuid.
 businessItemDetailsRouter.get("/business/invoices/alert", companyIsAuth, requireRole(["finances"]), (req, res) => invoiceAlertController.alert(req, res));
+
+// Comprovante de pagamento da fatura (só Financeiro): enviar e acompanhar o status
+businessItemDetailsRouter.post("/business/invoices/:uuid/proofs", companyIsAuth, requireRole(["finances"]), receiveInvoiceProofFile, (req, res) => invoiceProofController.uploadByCompany(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/proofs", companyIsAuth, requireRole(["finances"]), (req, res) => invoiceProofController.listByCompany(req, res));
 
 // Employer invoice report (same data as the Correct admin sees), limited to the logged company and to admin/finances users
 businessItemDetailsRouter.get("/business/invoices/:uuid", companyIsAuth, requireRole(["finances"]), (req, res) => companyInvoiceReportController.json(req, res));

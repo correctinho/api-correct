@@ -27,6 +27,16 @@ export class ListInvoicesUsecase {
       total_amount: invoice.total_amount / 100,
       status: invoice.status,
       paid_at: invoice.paid_at,
+      proofs: {
+        pending_count: (invoice.Proofs ?? []).filter((p: any) => p.status === 'PENDING').length,
+        // Só mostra a recusa enquanto a fatura estiver em aberto e sem novo comprovante em conferência
+        last_rejection: (() => {
+          const proofs: any[] = invoice.Proofs ?? [];
+          if (invoice.status === 'PAID' || proofs.some((p) => p.status === 'PENDING')) return null;
+          const r = proofs.find((p) => p.status === 'REJECTED');
+          return r ? { reason: r.reject_reason, at: r.reviewed_at } : null;
+        })(),
+      },
       created_at: invoice.created_at,
       updated_at: invoice.updated_at,
     }));

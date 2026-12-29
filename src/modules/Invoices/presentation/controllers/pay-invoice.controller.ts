@@ -8,7 +8,7 @@ export class PayInvoiceController {
     const { uuid } = request.params;
 
     try {
-      const result = await this.payInvoiceUseCase.execute({ uuid });
+      const result = await this.payInvoiceUseCase.execute({ uuid, admin_uuid: request.correctAdmin?.correctAdminId });
       return response.status(200).json(result);
     } catch (err: any) {
       return response.status(err.statusCode || 500).json({ error: err.message || "Erro interno" });

@@ -26,6 +26,7 @@ import { InvoicesPrismaRepository } from "../../modules/Invoices/infra/databases
 import { ListInvoicesUsecase } from "../../modules/Invoices/application/usecases/list-invoices.usecase";
 import { PayInvoiceUsecase } from "../../modules/Invoices/application/usecases/pay-invoice.usecase";
 import { ListInvoicesController } from "../../modules/Invoices/presentation/controllers/list-invoices.controller";
+import { invoiceProofController } from "../../modules/Invoices/presentation/invoice-proof.factory";
 import { InvoiceAlertController } from "../../modules/Invoices/presentation/controllers/invoice-alert.controller";
 import { SetPostpaidSuspensionUsecase } from "../../modules/Invoices/application/usecases/set-postpaid-suspension.usecase";
 import { GetInvoiceAlertUsecase } from "../../modules/Invoices/application/usecases/get-invoice-alert.usecase";
@@ -141,6 +142,10 @@ correctAdminRouter.get("/admin/invoices", correctIsAuth, requireCorrectAdmin, as
 correctAdminRouter.get("/admin/invoices/:uuid", correctIsAuth, requireCorrectAdmin, (req, res) => adminInvoiceReportController.json(req, res))
 correctAdminRouter.get("/admin/invoices/:uuid/export.csv", correctIsAuth, requireCorrectAdmin, (req, res) => adminInvoiceReportController.csv(req, res))
 correctAdminRouter.get("/admin/invoices/:uuid/export.pdf", correctIsAuth, requireCorrectAdmin, (req, res) => adminInvoiceReportController.pdf(req, res))
+
+// comprovantes de pagamento enviados pela empresa: ver (com link temporário) e recusar com motivo; confirmar = pagar a fatura
+correctAdminRouter.get("/admin/invoices/:uuid/proofs", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.listByAdmin(req, res))
+correctAdminRouter.patch("/admin/invoice-proofs/:uuid/reject", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.rejectByAdmin(req, res))
 
 // pay invoice
 correctAdminRouter.patch("/admin/invoices/:uuid/pay", correctIsAuth, requireCorrectAdmin, async (req, res) => {

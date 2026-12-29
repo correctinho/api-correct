@@ -55,14 +55,14 @@ export class CloudflareR2Storage implements IStorage {
     });
   }
 
-  async upload(file: MulterFile, folder: string, isPrivate: boolean = false): Promise<UploadResponse> {
+  async upload(file: MulterFile, folder: string, isPrivate: boolean = false, keepOriginal: boolean = false): Promise<UploadResponse> {
     try {
       // 1. Processar e otimizar a imagem com Sharp (Apenas se for imagem)
       let fileBuffer = file.buffer;
       let mimeType = file.mimetype;
       let extension = file.originalname.split('.').pop() || 'bin';
 
-      if (mimeType.startsWith('image/')) {
+      if (!keepOriginal && mimeType.startsWith('image/')) {
         fileBuffer = await sharp(file.buffer)
           .rotate() // Auto-orienta baseado no EXIF da câmera
           .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })

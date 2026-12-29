@@ -22,7 +22,7 @@ export class PayInvoiceUsecase {
       throw new CustomError("Fatura já está paga", 400);
     }
 
-    const updatedInvoice = await this.invoicesRepository.payInvoice(input.uuid);
+    const updatedInvoice = await this.invoicesRepository.payInvoice(input.uuid, input.admin_uuid);
 
     return {
       uuid: updatedInvoice.uuid,

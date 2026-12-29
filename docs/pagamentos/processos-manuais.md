@@ -110,6 +110,6 @@
 | Etapa | Situação |
 | --- | --- |
 | 1. Atraso de fatura (aviso no painel, e-mail ao Financeiro, suspensão manual) | feito (2026-12-29), ver seção 13 do mapa de fluxos |
-| 2. Comprovante da fatura | a fazer |
+| 2. Comprovante da fatura | feito (2026-12-29), ver seção 14 do mapa de fluxos |
 | 3. Crédito manual pelo admin | a fazer |
 | 4. Saque da carteira Correct | a fazer |

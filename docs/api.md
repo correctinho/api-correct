@@ -42,6 +42,10 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | GET | `/admin/invoices` | Admin Correct |
 | PATCH | `/admin/invoices/:uuid/pay` | Admin Correct |
 | PATCH | `/admin/invoices/:uuid/due-date` | Admin Correct (ajusta o vencimento de fatura em aberto) |
+| GET | `/admin/invoices/:uuid/proofs` | Admin Correct (comprovantes enviados pela empresa, com link temporário) |
+| PATCH | `/admin/invoice-proofs/:uuid/reject` | Admin Correct (recusa comprovante com motivo) |
+| POST | `/business/invoices/:uuid/proofs` | Empregador, Financeiro (envia comprovante: PDF/JPG/PNG até 5 MB) |
+| GET | `/business/invoices/:uuid/proofs` | Empregador, Financeiro (status dos comprovantes da fatura) |
 | PATCH | `/admin/companies/:uuid/invoice-due-days` | Admin Correct (prazo da fatura, por empresa) |
 | PATCH | `/admin/partners/:uuid/fees` | Admin Correct |
 | GET | `/admin/dashboard/stats` | Admin Correct |

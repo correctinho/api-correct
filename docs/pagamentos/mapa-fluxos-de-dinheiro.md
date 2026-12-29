@@ -245,3 +245,16 @@ Comando: `npm run report:reconciliation` (banco local). Em banco remoto, conferi
 - **Suspensão manual das compras novas do pós-pago:** `PATCH /admin/companies/:uuid/postpaid-suspension` (`{ suspended, reason }`, só admin Correct; motivo de 5 a 300 caracteres). Grava `postpaid_suspended_at/reason/by` na empresa (empregador ou empregador_comercio). A checagem fica em `debitUserItemGuarded` (`assertPostpaidNotSuspended`), que toda compra usa: só benefício **pós-pago** da empresa suspensa é recusado ("temporariamente indisponível"). Pré-pago, carteira Correct, estornos, saldos, limites e compras já feitas não mudam. No painel admin: card "Compras no pós-pago" na página do empregador.
 - **Decisões em aberto:** bloqueio automático de compras novas após X dias de atraso fica para depois, junto com o pagamento por Pix.
 - Testes: `src/tests/e2e/Payments/invoice-due-date.e2e-spec.ts` (inclui lembrete e suspensão) e `invoice-lines.e2e-spec.ts`.
+
+## 14. Comprovante de pagamento da fatura (2026-12-29)
+
+O pagamento da fatura continua **manual**: a Correct emite o boleto/Pix fora do sistema e o empregador paga. O comprovante só **ajuda a conferir**: a fatura só vira Paga quando o admin confirma. Regras e fluxo completos em `docs/pagamentos/processos-manuais.md`, seção 2.
+
+- **Tabela** `employer_invoice_proofs` (nunca apagada nem editada, só muda de status): `PENDING` (em conferência), `APPROVED`, `REJECTED` (com motivo, quem e quando). `employer_invoices.paid_confirmed_by` guarda quem confirmou o pagamento.
+- **Empregador** (só Financeiro/administrador da empresa): `POST /business/invoices/:uuid/proofs` (campo `file`) e `GET /business/invoices/:uuid/proofs`. A fatura tem de ser da própria empresa (de outra empresa responde 404) e estar Pendente ou Vencida.
+- **Arquivo:** PDF, JPG ou PNG, até 5 MB, **conteúdo real conferido** (não só a extensão); até 3 em conferência por fatura (um recusado libera a vaga). O limite é garantido no banco por trava por fatura, então envios simultâneos não passam de 3 (o arquivo que sobrar é apagado do bucket). Fica no bucket privado, pasta `invoice-proofs`.
+- **Slack:** `sendInvoiceProofAlert` avisa os admins a cada comprovante recebido (se falhar, o comprovante continua registrado).
+- **Admin Correct:** `GET /admin/invoices/:uuid/proofs` (com link temporário de 15 min para abrir o arquivo), `PATCH /admin/invoice-proofs/:uuid/reject` (`{ reason }`, 5 a 300 caracteres; avisa por e-mail o administrador e o Financeiro da empresa). **Confirmar = `PATCH /admin/invoices/:uuid/pay`**, que agora também aprova os comprovantes em conferência e grava quem confirmou, na mesma transação.
+- **Listas de faturas** (empregador e admin) trazem `proofs: { pending_count, last_rejection }`; a empresa vê "Comprovante enviado, em conferência" ou o motivo da recusa.
+- **Telas:** painel do empregador, aba Faturas do benefício (botão "Enviar comprovante"); painel admin, Faturamento (botão "Comprovantes", com a contagem em conferência).
+- Testes: `src/tests/e2e/Payments/invoice-proofs.e2e-spec.ts`.

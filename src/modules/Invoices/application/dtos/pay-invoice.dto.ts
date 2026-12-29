@@ -1,5 +1,6 @@
 export interface PayInvoiceInputDTO {
   uuid: string;
+  admin_uuid?: string; // admin da Correct que confirmou o pagamento
 }
 
 export interface PayInvoiceOutputDTO {

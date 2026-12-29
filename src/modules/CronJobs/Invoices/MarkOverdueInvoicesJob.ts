@@ -136,8 +136,8 @@ export class MarkOverdueInvoicesJob implements ICronJob {
         return `<div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #222;">
             <h2 style="color: #00043e;">Fatura de benefícios vencida</h2>
             <p>Olá! A fatura de benefícios de <strong>${esc(company)}</strong> referente a <strong>${esc(referenceMonth)}</strong>, no valor de <strong>${brl}</strong>, venceu em <strong>${dueLabel}</strong> e ainda consta como em aberto.</p>
-            <p>Se você já pagou, envie o comprovante à Correct para darmos baixa. Se ainda não pagou, regularize o quanto antes para evitar a suspensão das compras novas no benefício pós-pago dos seus colaboradores.</p>
-            <p>Você pode consultar a fatura e baixar o relatório no painel do empregador, na aba Faturas do benefício.</p>
+            <p>Se você já pagou, envie o comprovante pelo painel do empregador (aba Faturas do benefício, botão "Enviar comprovante") para darmos baixa. Se ainda não pagou, regularize o quanto antes para evitar a suspensão das compras novas no benefício pós-pago dos seus colaboradores.</p>
+            <p>Na mesma tela você consulta a fatura e baixa o relatório.</p>
             <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">
             <p style="font-size: 12px; color: #777;">Este e-mail é automático. Em caso de dúvida, fale com a equipe da Correct.</p>
         </div>`;
