@@ -15,4 +15,9 @@ export interface IInvoicesRepository {
   setInvoiceDueDate(uuid: string, dueDate: Date, status: 'PENDING' | 'OVERDUE'): Promise<EmployerInvoice | null>;
   findCompanyForInvoicing(businessInfoUuid: string): Promise<{ uuid: string; timezone: string; invoice_due_days: number; business_type: string } | null>;
   setCompanyInvoiceDueDays(businessInfoUuid: string, days: number): Promise<void>;
+  /** Suspende (dados) ou libera (null) as compras novas do pós-pago da empresa. */
+  setPostpaidSuspension(businessInfoUuid: string, suspension: { at: Date; reason: string; by: string } | null): Promise<void>;
+  findCompanySuspension(businessInfoUuid: string): Promise<{ business_type: string; postpaid_suspended_at: Date | null } | null>;
+  /** Faturas vencidas (em aberto com o prazo passado) da empresa e estado da suspensão, para o aviso no painel do empregador. */
+  getCompanyInvoiceAlert(businessInfoUuid: string): Promise<{ overdue_count: number; overdue_amount_cents: number; oldest_due_date: Date | null; timezone: string; postpaid_suspended_at: Date | null }>;
 }

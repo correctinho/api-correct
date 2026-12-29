@@ -1,7 +1,7 @@
-# Processos manuais de dinheiro (PROPOSTA, aguardando confirmação do dono do produto)
+# Processos manuais de dinheiro (regras confirmadas pelo dono do produto em 2026-12-28)
 
-> Status: **rascunho de 2026-12-28**. Os itens marcados com **[CONFIRMAR]** são valores e regras propostos e ainda não decididos.
-> Nada aqui está implementado ainda, exceto o que estiver dito como "já existe".
+> Status: **regras confirmadas em 2026-12-28** (comprovante da fatura, saque e crédito manual). Ordem de implementação: atraso de fatura, comprovante da fatura, crédito manual, saque.
+> Nada aqui está implementado ainda, exceto o que estiver dito como "já existe" ou marcado como feito na seção 7.
 
 ## 0. Quem é quem
 
@@ -35,7 +35,7 @@
 | 5 | Sistema | Avisa os admins no Slack: "Comprovante recebido: empresa X, fatura Y". |
 | 6 | Admin da Correct | Confere o comprovante com o extrato bancário. Se estiver certo, **confirma o pagamento** (fatura vira Paga, com data e quem confirmou). Se estiver errado, **recusa com motivo** e o empregador é avisado para reenviar. |
 
-**Regras propostas [CONFIRMAR]:**
+**Regras confirmadas:**
 - Arquivo aceito: PDF, JPG ou PNG, até 5 MB; até 3 comprovantes por fatura.
 - O empregador pode reenviar enquanto a fatura não estiver paga.
 - Só usuários da empresa com permissão **Financeiro** (ou o administrador da empresa) enviam comprovante.
@@ -57,11 +57,11 @@
 | 5 | Admin da Correct | Marca o pedido como **Pago** e anexa o comprovante do Pix (quem pagou e quando ficam registrados). O usuário recebe notificação no app. |
 | 5b | Admin da Correct | Se não puder pagar (chave inválida, suspeita de fraude etc.), **recusa com motivo**: o sistema devolve o valor à carteira (extrato "Saque estornado") e avisa o usuário. |
 
-**Regras propostas [CONFIRMAR]:**
+**Regras confirmadas:**
 - **Chave Pix**: só chave do **mesmo CPF** do dono da conta (evita lavagem e erro de digitação). Conferência feita pelo admin antes de pagar.
-- **Valor mínimo** R$ 10,00 por saque; **máximo** R$ 1.000,00 por saque e R$ 2.000,00 por dia [CONFIRMAR valores].
-- **Taxa de saque**: nenhuma por ora [CONFIRMAR].
-- **Prazo de pagamento**: até **2 dias úteis** depois do pedido (o app mostra esse prazo antes de confirmar). Pedidos feitos fora do horário comercial contam a partir do próximo dia útil [CONFIRMAR].
+- **Valor mínimo** R$ 10,00 por saque; **máximo** R$ 1.000,00 por saque e R$ 2.000,00 por dia.
+- **Taxa de saque**: nenhuma por ora.
+- **Prazo de pagamento**: até **2 dias úteis** depois do pedido (o app mostra esse prazo antes de confirmar). Pedidos feitos fora do horário comercial contam a partir do próximo dia útil.
 - **Um pedido em aberto por vez** por usuário (para não confundir).
 - Usuário com cadastro **não aprovado** ou conta bloqueada não saca.
 - O usuário vê no app o histórico dos saques com status (Solicitado, Pago, Recusado) e o comprovante do pago.
@@ -81,11 +81,11 @@
 | 2 | Sistema | Numa **única transação**: debita a conta da Correct e credita a carteira do usuário, **com extrato nos dois lados** (autor, motivo, descrição). |
 | 3 | Sistema | Notifica o usuário no app ("Você recebeu R$ X da Correct"). |
 
-**Regras propostas [CONFIRMAR]:**
+**Regras confirmadas:**
 - Só **administrador da Correct** (vendedor e operador não).
 - **Motivo obrigatório**, de uma lista: Pagamento a parceiro, Bonificação, Correção de erro, Outro (com descrição obrigatória).
 - **Descrição/referência obrigatória** (mínimo de texto) e valor **maior que zero**.
-- **Teto por operação** R$ 5.000,00; acima disso, precisa de **segundo administrador** aprovando (aprovação em duas pessoas) [CONFIRMAR].
+- **Teto por operação** R$ 5.000,00; acima disso, precisa de **segundo administrador** aprovando (aprovação em duas pessoas).
 - A conta da Correct **não pode ficar negativa**: se não houver saldo, o sistema recusa.
 - Só crédito na **carteira Correct do usuário** (nunca em benefício de empregador).
 - **Não há edição nem exclusão**: engano se corrige com o saque do usuário, ou com um ajuste de débito (a definir), sempre com extrato.
@@ -99,6 +99,17 @@
 4. **Atraso de fatura**: aviso no painel do empregador, e-mail ao Financeiro da empresa e suspensão manual de compras novas do pós-pago (campo novo na empresa, conferido no momento da compra).
 5. Cada item acima entra com testes e atualização desta documentação.
 
-## 6. Decisões em aberto
+## 6. Decisões ainda em aberto
 
-Ver os itens **[CONFIRMAR]** acima. Em resumo: tipos e tamanho do comprovante; valores mínimo, máximo e diário do saque; taxa; prazo do saque; teto e aprovação em duas pessoas do crédito manual; forma de corrigir um crédito manual enganoso.
+- Como corrigir um crédito manual enganoso (ajuste de débito), a definir quando o crédito manual for implementado.
+- Saque do saldo do **parceiro** (conta da loja): fora do escopo por ora.
+- Bloqueio **automático** por atraso de fatura: depende de cláusula no contrato.
+
+## 7. Andamento
+
+| Etapa | Situação |
+| --- | --- |
+| 1. Atraso de fatura (aviso no painel, e-mail ao Financeiro, suspensão manual) | feito (2026-12-29), ver seção 13 do mapa de fluxos |
+| 2. Comprovante da fatura | a fazer |
+| 3. Crédito manual pelo admin | a fazer |
+| 4. Saque da carteira Correct | a fazer |

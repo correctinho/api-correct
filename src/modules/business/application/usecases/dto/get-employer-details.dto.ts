@@ -17,6 +17,9 @@ export interface GetEmployerDetailsOutputDto {
   payroll_closing_day: number;
   txt_delivery_day: number;
   invoice_due_days: number; // prazo da fatura (dias após o fechamento do ciclo)
+  postpaid_suspended: boolean; // compras novas do pós-pago suspensas pela Correct
+  postpaid_suspended_at: Date | null;
+  postpaid_suspended_reason: string | null;
   colaborators_number: number;
   classification: string;
   status: string;

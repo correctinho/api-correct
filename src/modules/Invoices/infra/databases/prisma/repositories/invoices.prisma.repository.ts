@@ -89,6 +89,38 @@ export class InvoicesPrismaRepository implements IInvoicesRepository {
     await prismaClient.businessInfo.update({ where: { uuid: businessInfoUuid }, data: { invoice_due_days: days } });
   }
 
+  async setPostpaidSuspension(businessInfoUuid: string, suspension: { at: Date; reason: string; by: string } | null): Promise<void> {
+    await prismaClient.businessInfo.update({
+      where: { uuid: businessInfoUuid },
+      data: suspension
+        ? { postpaid_suspended_at: suspension.at, postpaid_suspended_reason: suspension.reason, postpaid_suspended_by: suspension.by }
+        : { postpaid_suspended_at: null, postpaid_suspended_reason: null, postpaid_suspended_by: null },
+    });
+  }
+
+  async findCompanySuspension(businessInfoUuid: string) {
+    return prismaClient.businessInfo.findUnique({ where: { uuid: businessInfoUuid }, select: { business_type: true, postpaid_suspended_at: true } });
+  }
+
+  async getCompanyInvoiceAlert(businessInfoUuid: string) {
+    const [agg, company] = await Promise.all([
+      prismaClient.employerInvoice.aggregate({
+        where: { business_info_uuid: businessInfoUuid, status: { in: [InvoiceStatus.PENDING, InvoiceStatus.OVERDUE] }, due_date: { lt: new Date() } },
+        _count: { _all: true },
+        _sum: { total_amount: true },
+        _min: { due_date: true },
+      }),
+      prismaClient.businessInfo.findUnique({ where: { uuid: businessInfoUuid }, select: { timezone: true, postpaid_suspended_at: true } }),
+    ]);
+    return {
+      overdue_count: agg._count._all,
+      overdue_amount_cents: agg._sum.total_amount ?? 0,
+      oldest_due_date: agg._min.due_date ?? null,
+      timezone: company?.timezone || 'America/Campo_Grande',
+      postpaid_suspended_at: company?.postpaid_suspended_at ?? null,
+    };
+  }
+
   async payInvoice(uuid: string): Promise<EmployerInvoice> {
     // Condicional: só faturas pendentes ou vencidas viram pagas (cancelada e já paga não), mesmo com cliques simultâneos.
     const updated = await prismaClient.employerInvoice.updateMany({

@@ -14,7 +14,7 @@ export class UpdateCompanyInvoiceDueDaysUsecase {
     }
     const company = await this.invoicesRepository.findCompanyForInvoicing(input.business_info_uuid);
     if (!company) throw new CustomError('Empresa não encontrada.', 404);
-    if (company.business_type !== 'empregador') throw new CustomError('Só empresas empregadoras têm fatura.', 400);
+    if (!['empregador', 'empregador_comercio'].includes(company.business_type)) throw new CustomError('Só empresas empregadoras têm fatura.', 400);
     await this.invoicesRepository.setCompanyInvoiceDueDays(input.business_info_uuid, days);
     return { business_info_uuid: input.business_info_uuid, invoice_due_days: days };
   }
