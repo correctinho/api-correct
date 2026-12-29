@@ -55,7 +55,7 @@ export class ManualCreditsUsecases {
     return view(await this.repo.reject(input.uuid, input.admin_uuid, reason, input.now ?? new Date()));
   }
 
-  async list(input: { status?: string; page?: number; limit?: number }) {
+  async list(input: { admin_uuid: string; status?: string; page?: number; limit?: number }) {
     const status = input.status as ManualCreditStatus | undefined;
     if (status && !['PENDING_APPROVAL', 'COMPLETED', 'REJECTED'].includes(status)) throw new CustomError('Status inválido.', 400);
     const page = Number(input.page) > 0 ? Number(input.page) : 1;
@@ -66,6 +66,7 @@ export class ManualCreditsUsecases {
         ...view(r),
         user_name: users.get(r.user_info_uuid)?.full_name ?? null,
         user_document: users.get(r.user_info_uuid)?.document ?? null,
+        created_by_me: r.created_by === input.admin_uuid, // a tela não mostra "Aprovar" para quem pediu
         created_by_name: admins.get(r.created_by) ?? null,
         decided_by_name: r.decided_by ? admins.get(r.decided_by) ?? null : null,
       })),

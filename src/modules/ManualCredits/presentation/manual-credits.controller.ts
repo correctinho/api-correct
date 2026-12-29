@@ -23,7 +23,7 @@ export class ManualCreditsController {
   }
 
   async list(req: Request, res: Response) {
-    try { return res.status(200).json(await this.usecases.list({ status: req.query.status as string, page: Number(req.query.page), limit: Number(req.query.limit) })); } catch (err: any) { return fail(res, err); }
+    try { return res.status(200).json(await this.usecases.list({ admin_uuid: req.correctAdmin.correctAdminId, status: req.query.status as string, page: Number(req.query.page), limit: Number(req.query.limit) })); } catch (err: any) { return fail(res, err); }
   }
 
   async report(req: Request, res: Response) {

@@ -188,6 +188,8 @@ describe('E2E - Crédito manual na carteira Correct', () => {
             expect(res.status).toBe(200);
             expect(res.body.data.length).toBeGreaterThan(0);
             expect(res.body.data.every((c: any) => c.status === 'COMPLETED')).toBe(true);
+            expect(res.body.data.every((c: any) => c.created_by_me === (c.created_by === ids.admin1))).toBe(true);
+            expect((await request(app).get('/admin/manual-credits').set(auth(t2))).body.data.every((c: any) => c.created_by_me === (c.created_by === ids.admin2))).toBe(true);
             expect(res.body.data[0]).toMatchObject({ created_by_name: expect.any(String), user_name: expect.stringContaining('Usuário') });
             expect((await request(app).get('/admin/manual-credits?status=XYZ').set(auth(t1))).status).toBe(400);
         });
