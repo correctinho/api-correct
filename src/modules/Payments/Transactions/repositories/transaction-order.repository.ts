@@ -1,7 +1,6 @@
 import { CorrectAccountEventType } from '@prisma/client';
 import RepositoryInterface from '../../../../@shared/domain/repository/repository-interface';
 import { Uuid } from '../../../../@shared/ValueObjects/uuid.vo';
-import { CalculateSplitPrePaidOutput } from '../../../../paymentSplit/prePaidSplit';
 import { AppUserItemEntity } from '../../../AppUser/AppUserManagement/entities/app-user-item.entity';
 import { BusinessAccountEntity } from '../../Accounts/entities/business-account.entity';
 import { PartnerCreditEntity } from '../../Accounts/entities/partner-credit.entity';
@@ -82,19 +81,10 @@ export type PartnerSalesPaginatedResult = {
 
 export interface ITransactionOrderRepository extends RepositoryInterface<TransactionEntity> {
   savePOSTransaction(entity: TransactionEntity): Promise<TransactionEntity>;
-  processSplitPrePaidPayment(
-    transactionEntity: TransactionEntity,
-    splitOutput: CalculateSplitPrePaidOutput,
-    userInfoUuid: Uuid
-  ): Promise<{
-    success: boolean;
-    finalDebitedUserItemBalance: number;
-    user_cashback_amount: number;
-  }>;
   findCorrectAccount(): Promise<any>;
   findBusinessAccountByBusinessInfoId(id: string): Promise<any>;
   generateTransactionReceiptDetails(transactionId: string): Promise<any>;
-  processSplitPrePaidPaymentTest(
+  processSplitPrePaidPayment(
     transactionEntity: TransactionEntity,
     userInfoUuid: Uuid
   ): Promise<{

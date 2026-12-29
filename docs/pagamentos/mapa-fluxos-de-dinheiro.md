@@ -19,7 +19,7 @@ Legenda de confiança: **[lido]** li o código; **[a testar]** suspeita que prec
 ## 2. Fluxos
 
 ### F1. Pagamento no balcão pelo app (QR da loja), pré-pago
-- Entrada: `process-payment-by-app-user` → `processSplitPrePaidPaymentTest` (o método sem "Test" **não é chamado por ninguém**, é código morto).
+- Entrada: `process-payment-by-app-user` → `processSplitPrePaidPayment` (em 2026-12-28 o método antigo, que era código morto, foi apagado e o que estava em uso perdeu o sufixo "Test").
 - Quem paga: usuário, com **PIN** (bcrypt, sem limite de tentativas).
 - Debita `UserItem` do valor líquido; credita parceiro (`partner_credit_amount`), plataforma (`platform_net_fee_amount`) e cashback na carteira "Correct" do usuário. Tudo em uma `$transaction` com histórico.
 - Conferências de status `pending` e de saldo são feitas **antes** e **fora** da transação do banco; dentro, a leitura do saldo e o `decrement` não são condicionados. **[a testar]** dois toques simultâneos podem debitar duas vezes ou deixar o saldo negativo; a última atualização da transação não exige `status = pending`.
@@ -77,7 +77,7 @@ Legenda de confiança: **[lido]** li o código; **[a testar]** suspeita que prec
 | Média | TEI grava saldo absoluto (perda de atualização) e sem PIN | F7 |
 | Média | PIN sem limite de tentativas | todos os fluxos com PIN |
 | Média | Estorno sem condição de status na gravação final | F10 |
-| Baixa | Código morto `processSplitPrePaidPayment`; nome "Test" em método de produção | repositório |
+| ~~Baixa~~ | ~~Código morto `processSplitPrePaidPayment`; nome "Test" em método de produção~~ **Corrigido em 2026-12-28** | repositório |
 | Baixa | Testes que já falham (business-club 1, list-recharge-orders 2) | baseline |
 
 ## 4. O que falta ler antes de fechar o mapa

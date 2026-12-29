@@ -52,7 +52,7 @@ Levantamento por leitura do código em 16/12/2026. Não houve teste contra ambie
 - Rotas de teste publicadas: `/debug-sentry` e `/app-user/document-validation/e2e-test`.
 - Parte dos `catch` devolve a mensagem interna do erro ao cliente.
 - Testes unitários falhando e ausência de CI.
-- Divisão do pagamento pré-pago em produção usa um método com sufixo `Test` (`processSplitPrePaidPaymentTest`).
+- ~~Divisão do pagamento pré-pago em produção usa um método com sufixo `Test`~~ (corrigido em 2026-12-28: método renomeado para `processSplitPrePaidPayment` e o código morto, apagado).
 - Cash-in Pix de parceiro não implementado.
 - SSE em memória, incompatível com várias instâncias.
 - `strictNullChecks` desativado.

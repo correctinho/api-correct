@@ -73,7 +73,7 @@ export class ProcessPaymentByAppUserUsecase {
     // 7. Direcionamos para o método correto do repositório
     if (userItem.item_category === "pre_pago") {
       try {
-        const repoResult = await this.transactionOrderRepository.processSplitPrePaidPaymentTest(
+        const repoResult = await this.transactionOrderRepository.processSplitPrePaidPayment(
           transactionEntity,
           new Uuid(data.appUserInfoID)
         );

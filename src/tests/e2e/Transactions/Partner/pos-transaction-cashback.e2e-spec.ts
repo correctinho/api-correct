@@ -95,7 +95,7 @@ describe('E2E - Venda no balcão: cashback pago pela loja', () => {
         const repo = new TransactionOrderPrismaRepository();
         const entity = (await repo.find(new Uuid(txId)))!;
         entity.changeUserItemUuid(new Uuid(ids.benefitWallet));
-        await repo.processSplitPrePaidPaymentTest(entity, new Uuid(ids.userInfo));
+        await repo.processSplitPrePaidPayment(entity, new Uuid(ids.userInfo));
 
         expect(await wallet(ids.benefitWallet)).toBe(before.user - 4500);
         expect(await wallet(ids.cashbackWallet)).toBe(before.cashback + 256);

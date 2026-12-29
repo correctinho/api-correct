@@ -46,7 +46,7 @@ describe('E2E - Segurança do dinheiro (auditoria de pagamentos)', () => {
     }
     async function pay(txUuid: string) {
         const entity = await repo.find(new Uuid(txUuid));
-        return repo.processSplitPrePaidPaymentTest(entity!, new Uuid(ids.user));
+        return repo.processSplitPrePaidPayment(entity!, new Uuid(ids.user));
     }
 
     beforeAll(async () => {
