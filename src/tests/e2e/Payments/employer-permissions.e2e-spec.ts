@@ -6,7 +6,7 @@ import { createTestBusinessInfo } from '../helpers/test-factories';
 import { CompanyAdminJWToken } from '../../../infra/shared/crypto/token/CompanyAdmin/jwt.token';
 
 // Permissões do painel do empregador valem também na API (antes só a tela escondia os botões):
-// "Pessoas" (collaborators) cuida de ativar/bloquear/cancelar/limite/lista; "Financeiro" (finances) cuida de recarga.
+// "Gestão de colaboradores" (collaborators) cuida de ativar/bloquear/cancelar/limite/lista; "Financeiro" (finances) cuida de recarga.
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
 describe('E2E - Permissões do empregador nas rotas de benefício do colaborador', () => {
@@ -47,7 +47,7 @@ describe('E2E - Permissões do empregador nas rotas de benefício do colaborador
         return (t ? r.set(auth(t)) : r).send({});
     };
 
-    it.each(people)('%s %s: sem login 401; Financeiro e Marketing 403; Pessoas e administrador passam', async (m, url) => {
+    it.each(people)('%s %s: sem login 401; Financeiro e Marketing 403; Gestão de colaboradores e administrador passam', async (m, url) => {
         expect((await call(m, url)).status).toBe(401);
         expect((await call(m, url, tokens.fin)).status).toBe(403);
         expect((await call(m, url, tokens.mkt)).status).toBe(403);
@@ -55,7 +55,7 @@ describe('E2E - Permissões do empregador nas rotas de benefício do colaborador
         expect([401, 403]).not.toContain((await call(m, url, tokens.admin)).status);
     });
 
-    it.each(finance)('%s %s: sem login 401; Pessoas e Marketing 403; Financeiro e administrador passam', async (m, url) => {
+    it.each(finance)('%s %s: sem login 401; Gestão de colaboradores e Marketing 403; Financeiro e administrador passam', async (m, url) => {
         expect((await call(m, url)).status).toBe(401);
         expect((await call(m, url, tokens.people)).status).toBe(403);
         expect((await call(m, url, tokens.mkt)).status).toBe(403);
