@@ -289,3 +289,22 @@ O usuário do app tira dinheiro da carteira Correct pedindo um saque por Pix. **
 - **Telas:** painel admin, menu "Saques" (copiar chave, marcar como pago com comprovante, recusar com motivo); app, botão "Sacar por Pix" na carteira Correct, com histórico e cancelamento. Extrato do app mostra os novos eventos (precisa do app atualizado).
 - **Ainda em aberto:** o saque tira dinheiro do banco, então a conferência de caixa (etapa 5) deve considerar saques pagos; saque do saldo de **parceiro** não existe; avaliação jurídica/BACEN de guardar saldo e permitir saque (lembrete ao usuário).
 - Testes: `src/tests/e2e/Payments/wallet-withdrawal.e2e-spec.ts`.
+
+## 17. Conferência de caixa (2026-12-29)
+
+**Rotina diária do financeiro:** abrir no painel admin o menu **Caixa**, digitar o saldo atual da conta no banco (Sicredi) e clicar em "Conferir caixa". Não há integração com o banco nem leitura de extrato: o saldo é digitado.
+
+**Saldo esperado** (`computeExpectedBalance`, só leitura, tudo em uma transação) = carteiras e pré-pago dos usuários (inclui a carteira Correct) + contas dos parceiros + créditos de parceiro a liberar (saldo − gasto, status PENDING) + conta da Correct + saques pedidos e não pagos (REQUESTED) + pedidos com entrega em custódia (HELD) **−** o que os empregadores ainda devem (faturas PENDING/OVERDUE + consumo do ciclo atual do pós-pago, que é limite vigente − saldo).
+- Saque pago e fatura paga não entram como parcela: o dinheiro já saiu/entrou e os saldos refletem isso.
+- A tela mostra cada parcela, para o financeiro entender de onde veio o número.
+
+**Resultado:** `diferença = banco − esperado`. Zero = "Fechou". Diferente de zero: registra, avisa o canal do Slack de alertas administrativos (`SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS`) e o financeiro **explica a diferença uma única vez** (10 a 500 caracteres).
+- Cada conferência fica guardada (tabela `cash_reconciliations`: saldo do banco, esperado, diferença, parcelas, quem conferiu, data, explicação). **Nunca é editada nem apagada.** Pode haver mais de uma por dia (a de hoje é a que vale; a última fica no topo do histórico). Data no futuro é recusada; dia anterior pode ser informado.
+- A tela avisa quando a conferência de hoje (horário de Brasília) ainda não foi feita.
+- Tarifas do banco e saídas fora do sistema precisam virar lançamento de despesa na conta da Correct, senão a diferença persiste (explicar na tela até lançar).
+- O consumo do pós-pago conta só benefícios **ativos** (o inativo nunca foi ativado: saldo 0 com limite cadastrado não é consumo). Consumo de benefício já bloqueado/cancelado no ciclo corrente fica fora da conta até a fatura do ciclo; explicar a diferença se aparecer.
+- **Limitação conhecida:** o consumo do ciclo atual usa o limite vigente do ciclo; se o ciclo atual tiver ajustes de limite no meio, a parcela acompanha o limite em vigor.
+
+**Rotas:** `POST/GET /admin/cash-reconciliations`, `POST /admin/cash-reconciliations/:uuid/explain` (só administrador Correct).
+**Testes:** `src/tests/e2e/Payments/cash-reconciliation.e2e-spec.ts` (valida cada parcela com números conhecidos, validações, Slack, explicação única, histórico).
+**Depois (quando houver API do banco):** trocar o saldo digitado pelo automático e comparar a lista de Pix recebidos.

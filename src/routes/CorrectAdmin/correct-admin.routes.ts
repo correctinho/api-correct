@@ -27,6 +27,7 @@ import { ListInvoicesUsecase } from "../../modules/Invoices/application/usecases
 import { PayInvoiceUsecase } from "../../modules/Invoices/application/usecases/pay-invoice.usecase";
 import { ListInvoicesController } from "../../modules/Invoices/presentation/controllers/list-invoices.controller";
 import { invoiceProofController } from "../../modules/Invoices/presentation/invoice-proof.factory";
+import { cashReconciliationController } from "../../modules/CashReconciliation/presentation/cash-reconciliation.factory";
 import { withdrawalsController } from "../../modules/Withdrawals/presentation/withdrawals.factory";
 import { receiveWithdrawalProofFile } from "../../modules/Withdrawals/presentation/withdrawals.controller";
 import { manualCreditsController } from "../../modules/ManualCredits/presentation/manual-credits.factory";
@@ -149,6 +150,11 @@ correctAdminRouter.get("/admin/invoices/:uuid/export.pdf", correctIsAuth, requir
 // comprovantes de pagamento enviados pela empresa: ver (com link temporário) e recusar com motivo; confirmar = pagar a fatura
 correctAdminRouter.get("/admin/invoices/:uuid/proofs", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.listByAdmin(req, res))
 correctAdminRouter.patch("/admin/invoice-proofs/:uuid/reject", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.rejectByAdmin(req, res))
+
+// conferência diária de caixa: o financeiro digita o saldo do banco; o sistema compara com o esperado
+correctAdminRouter.post("/admin/cash-reconciliations", correctIsAuth, requireCorrectAdmin, (req, res) => cashReconciliationController.create(req, res))
+correctAdminRouter.get("/admin/cash-reconciliations", correctIsAuth, requireCorrectAdmin, (req, res) => cashReconciliationController.list(req, res))
+correctAdminRouter.post("/admin/cash-reconciliations/:uuid/explain", correctIsAuth, requireCorrectAdmin, (req, res) => cashReconciliationController.explain(req, res))
 
 // saques da carteira Correct (pedido feito no app; o financeiro paga o Pix por fora e marca como pago aqui)
 correctAdminRouter.get("/admin/withdrawals", correctIsAuth, requireCorrectAdmin, (req, res) => withdrawalsController.adminList(req, res))

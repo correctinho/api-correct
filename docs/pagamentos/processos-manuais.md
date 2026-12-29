@@ -115,7 +115,9 @@
 | 4. Saque da carteira Correct | feito (2026-12-29), ver seção 16 do mapa de fluxos |
 | 5. Conferência de caixa (sistema x conta Sicredi) | planejada, depois da etapa 4 (seção 8) |
 
-## 8. Conferência de caixa: sistema x conta Sicredi (planejada)
+## 8. Conferência de caixa: sistema x conta Sicredi (versão manual feita em 2026-12-29; ver mapa-fluxos, seção 17)
+
+> Decisão do dono do produto: não contar com API de extrato do banco. O financeiro digita o saldo todos os dias, como rotina de trabalho. Camadas 1, 3 (só com saldo digitado) e 4 abaixo estão feitas; a camada 2 (Pix recebidos) e a automação ficam para quando o banco liberar API.
 
 **Objetivo:** garantir que o dinheiro que o sistema diz ter é o que existe no banco. Todo dia, uma conferência automática ou semiautomática, com alerta quando houver diferença.
 

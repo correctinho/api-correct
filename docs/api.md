@@ -45,6 +45,9 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | POST | `/app-user/withdrawals` | App (pede saque da carteira Correct: `amount_cents`, `pix_key_type`, `pix_key`, `incoming_pin`) |
 | GET | `/app-user/withdrawals` | App (histórico, limites e se há pedido em aberto) |
 | POST | `/app-user/withdrawals/:uuid/cancel` | App (cancela enquanto Solicitado; valor volta) |
+| POST | `/admin/cash-reconciliations` | Admin Correct (conferência de caixa: `bank_balance_cents`, `reference_date` opcional; calcula o saldo esperado, grava a diferença e avisa o Slack se houver) |
+| GET | `/admin/cash-reconciliations` | Admin Correct (histórico paginado + se a conferência de hoje já foi feita) |
+| POST | `/admin/cash-reconciliations/:uuid/explain` | Admin Correct (explica uma diferença, uma única vez: `note`) |
 | GET | `/admin/withdrawals` | Admin Correct (lista, filtro `status`) |
 | POST | `/admin/withdrawals/:uuid/pay` | Admin Correct (marca pago; arquivo `file` = comprovante do Pix) |
 | POST | `/admin/withdrawals/:uuid/reject` | Admin Correct (recusa com motivo; valor volta) |
