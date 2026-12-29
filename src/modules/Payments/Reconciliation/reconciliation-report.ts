@@ -154,6 +154,17 @@ export async function runReconciliation(db: Db = prismaClient, now: Date = new D
           explanation: 'Todo valor que entra no saldo precisa de extrato. Em dados antigos pode ser saldo criado antes do extrato existir; em dados novos indica caminho que grava saldo direto.' },
         `SELECT COUNT(*)::int AS count FROM user_item i WHERE i.balance <> 0 AND i.item_name <> 'Correct' AND NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.user_item_uuid = i.uuid AND h.amount <> 0)`,
         `SELECT i.uuid, i.item_name, i.status, i.balance, i.created_at FROM user_item i WHERE i.balance <> 0 AND i.item_name <> 'Correct' AND NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.user_item_uuid = i.uuid AND h.amount <> 0) ORDER BY i.balance DESC`));
+    // Crédito manual concluído precisa ter o extrato dos dois lados (carteira do usuário e conta da Correct), com o mesmo valor.
+    out.push(await finding(db,
+        { code: 'CREDITO_MANUAL_SEM_EXTRATO_COMPLETO', title: 'Crédito manual concluído sem extrato correto nos dois lados', severity: 'erro',
+          explanation: 'Todo crédito manual concluído precisa de uma linha de extrato na carteira do usuário (valor positivo) e outra na conta da Correct (mesmo valor, negativo).' },
+        `SELECT COUNT(*)::int AS count FROM manual_credits m WHERE m.status = 'COMPLETED' AND (NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.related_manual_credit_uuid = m.uuid AND h.amount = m.amount) OR NOT EXISTS (SELECT 1 FROM correct_account_history c WHERE c.related_manual_credit_uuid = m.uuid AND c.amount = -m.amount))`,
+        `SELECT m.uuid, m.user_info_uuid, m.amount, m.created_by, m.completed_at FROM manual_credits m WHERE m.status = 'COMPLETED' AND (NOT EXISTS (SELECT 1 FROM user_item_history h WHERE h.related_manual_credit_uuid = m.uuid AND h.amount = m.amount) OR NOT EXISTS (SELECT 1 FROM correct_account_history c WHERE c.related_manual_credit_uuid = m.uuid AND c.amount = -m.amount)) ORDER BY m.completed_at DESC`));
+    out.push(await finding(db,
+        { code: 'CREDITO_MANUAL_PENDENTE_VELHO', title: 'Crédito manual aguardando segundo administrador há mais de 3 dias', severity: 'info',
+          explanation: 'Crédito acima do teto que ninguém aprovou nem recusou. Nada foi movimentado; vale decidir.' },
+        `SELECT COUNT(*)::int AS count FROM manual_credits m WHERE m.status = 'PENDING_APPROVAL' AND m.created_at < NOW() - INTERVAL '3 days'`,
+        `SELECT m.uuid, m.user_info_uuid, m.amount, m.created_by, m.created_at FROM manual_credits m WHERE m.status = 'PENDING_APPROVAL' AND m.created_at < NOW() - INTERVAL '3 days' ORDER BY m.created_at`));
     return out;
 }
 

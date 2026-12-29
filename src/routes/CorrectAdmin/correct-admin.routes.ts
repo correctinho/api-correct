@@ -27,6 +27,7 @@ import { ListInvoicesUsecase } from "../../modules/Invoices/application/usecases
 import { PayInvoiceUsecase } from "../../modules/Invoices/application/usecases/pay-invoice.usecase";
 import { ListInvoicesController } from "../../modules/Invoices/presentation/controllers/list-invoices.controller";
 import { invoiceProofController } from "../../modules/Invoices/presentation/invoice-proof.factory";
+import { manualCreditsController } from "../../modules/ManualCredits/presentation/manual-credits.factory";
 import { InvoiceAlertController } from "../../modules/Invoices/presentation/controllers/invoice-alert.controller";
 import { SetPostpaidSuspensionUsecase } from "../../modules/Invoices/application/usecases/set-postpaid-suspension.usecase";
 import { GetInvoiceAlertUsecase } from "../../modules/Invoices/application/usecases/get-invoice-alert.usecase";
@@ -146,6 +147,13 @@ correctAdminRouter.get("/admin/invoices/:uuid/export.pdf", correctIsAuth, requir
 // comprovantes de pagamento enviados pela empresa: ver (com link temporário) e recusar com motivo; confirmar = pagar a fatura
 correctAdminRouter.get("/admin/invoices/:uuid/proofs", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.listByAdmin(req, res))
 correctAdminRouter.patch("/admin/invoice-proofs/:uuid/reject", correctIsAuth, requireCorrectAdmin, (req, res) => invoiceProofController.rejectByAdmin(req, res))
+
+// crédito manual na carteira Correct de um usuário (só admin Correct; acima do teto precisa de outro admin)
+correctAdminRouter.post("/admin/manual-credits", correctIsAuth, requireCorrectAdmin, (req, res) => manualCreditsController.create(req, res))
+correctAdminRouter.get("/admin/manual-credits/report", correctIsAuth, requireCorrectAdmin, (req, res) => manualCreditsController.report(req, res))
+correctAdminRouter.get("/admin/manual-credits", correctIsAuth, requireCorrectAdmin, (req, res) => manualCreditsController.list(req, res))
+correctAdminRouter.post("/admin/manual-credits/:uuid/approve", correctIsAuth, requireCorrectAdmin, (req, res) => manualCreditsController.approve(req, res))
+correctAdminRouter.post("/admin/manual-credits/:uuid/reject", correctIsAuth, requireCorrectAdmin, (req, res) => manualCreditsController.reject(req, res))
 
 // pay invoice
 correctAdminRouter.patch("/admin/invoices/:uuid/pay", correctIsAuth, requireCorrectAdmin, async (req, res) => {

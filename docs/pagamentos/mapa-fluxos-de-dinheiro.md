@@ -258,3 +258,18 @@ O pagamento da fatura continua **manual**: a Correct emite o boleto/Pix fora do 
 - **Listas de faturas** (empregador e admin) trazem `proofs: { pending_count, last_rejection }`; a empresa vê "Comprovante enviado, em conferência" ou o motivo da recusa.
 - **Telas:** painel do empregador, aba Faturas do benefício (botão "Enviar comprovante"); painel admin, Faturamento (botão "Comprovantes", com a contagem em conferência).
 - Testes: `src/tests/e2e/Payments/invoice-proofs.e2e-spec.ts`.
+
+## 15. Crédito manual na carteira Correct (2026-12-29)
+
+O admin da Correct leva dinheiro da **conta da Correct** para a **carteira Correct** de um usuário do app (pagamento a parceiro que também é usuário, bonificação, correção). Regras confirmadas em `docs/pagamentos/processos-manuais.md`, seção 4. **Não mexe no saldo do banco**: só troca o dinheiro de "balde" dentro do sistema (a saída do banco acontece no saque).
+
+- **Tabela** `manual_credits` (nunca editada nem apagada): valor em centavos (> 0), motivo (`PARTNER_PAYMENT`, `BONUS`, `ERROR_CORRECTION`, `OTHER`), descrição obrigatória (10 a 300 caracteres), status `PENDING_APPROVAL` / `COMPLETED` / `REJECTED`, quem pediu, quem decidiu e quando.
+- **Extrato nos dois lados**, ambos com `related_manual_credit_uuid` apontando para o crédito: `user_item_history` (`MANUAL_CREDIT`, valor positivo) e `correct_account_history` (`MANUAL_CREDIT_SENT`, valor negativo), com saldo antes e depois.
+- **Movimento atômico** (`ManualCreditsPrismaRepository.moveMoney`): numa transação, débito condicional da conta da Correct (só se o saldo cobrir; nunca fica negativa, nem com créditos simultâneos), crédito na carteira Correct (criada se faltar) e as duas linhas de extrato. Qualquer falha desfaz tudo. Só usuário **ativo** recebe; só a carteira Correct recebe (nunca benefício de empregador).
+- **Teto:** até R$ 5.000,00 (inclusive) é feito na hora. Acima, fica `PENDING_APPROVAL` sem mover dinheiro, até **outro** administrador aprovar (quem pediu não aprova o próprio; aprovações simultâneas movimentam uma vez só; na aprovação o saldo da conta da Correct é conferido de novo). Qualquer administrador pode recusar, com motivo.
+- **API** (todas `correctIsAuth` + `requireCorrectAdmin`): `POST /admin/manual-credits` (`user_info_uuid`, `amount_cents`, `reason`, `description`), `GET /admin/manual-credits` (filtro `status`), `POST /admin/manual-credits/:uuid/approve`, `POST /admin/manual-credits/:uuid/reject` (`reason`), `GET /admin/manual-credits/report?month=AAAA-MM[&format=csv]` (total e quebra por administrador).
+- **Aviso ao usuário:** push "Você recebeu R$ X da Correct" depois de concluir (se falhar, o crédito continua valendo).
+- **Conferência** (`reconciliation-report`): `CREDITO_MANUAL_SEM_EXTRATO_COMPLETO` (erro) e `CREDITO_MANUAL_PENDENTE_VELHO` (info, mais de 3 dias).
+- **Telas:** painel admin, botão "Creditar carteira" no usuário (com confirmação) e página "Créditos manuais" (lista, aprovar/recusar, relatório CSV do mês). App: o extrato mostra "Crédito da Correct" (precisa do app atualizado; sem isso aparece como "Movimentação").
+- **Ainda em aberto:** ajuste de **débito** para corrigir um crédito errado (hoje se corrige com o saque do usuário) e a forma de abastecer o saldo da conta da Correct quando entra dinheiro por fora do sistema.
+- Testes: `src/tests/e2e/Payments/manual-credit.e2e-spec.ts`.

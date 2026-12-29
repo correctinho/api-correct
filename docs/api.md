@@ -42,6 +42,11 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | GET | `/admin/invoices` | Admin Correct |
 | PATCH | `/admin/invoices/:uuid/pay` | Admin Correct |
 | PATCH | `/admin/invoices/:uuid/due-date` | Admin Correct (ajusta o vencimento de fatura em aberto) |
+| POST | `/admin/manual-credits` | Admin Correct (credita a carteira Correct de um usuário; acima de R$ 5.000 aguarda outro admin) |
+| GET | `/admin/manual-credits` | Admin Correct (lista, filtro `status`) |
+| POST | `/admin/manual-credits/:uuid/approve` | Admin Correct (outro admin aprova e o dinheiro se move) |
+| POST | `/admin/manual-credits/:uuid/reject` | Admin Correct (recusa com motivo) |
+| GET | `/admin/manual-credits/report` | Admin Correct (relatório do mês `?month=AAAA-MM`, `&format=csv`) |
 | GET | `/admin/invoices/:uuid/proofs` | Admin Correct (comprovantes enviados pela empresa, com link temporário) |
 | PATCH | `/admin/invoice-proofs/:uuid/reject` | Admin Correct (recusa comprovante com motivo) |
 | POST | `/business/invoices/:uuid/proofs` | Empregador, Financeiro (envia comprovante: PDF/JPG/PNG até 5 MB) |

@@ -111,5 +111,33 @@
 | --- | --- |
 | 1. Atraso de fatura (aviso no painel, e-mail ao Financeiro, suspensão manual) | feito (2026-12-29), ver seção 13 do mapa de fluxos |
 | 2. Comprovante da fatura | feito (2026-12-29), ver seção 14 do mapa de fluxos |
-| 3. Crédito manual pelo admin | a fazer |
+| 3. Crédito manual pelo admin | feito (2026-12-29), ver seção 15 do mapa de fluxos |
 | 4. Saque da carteira Correct | a fazer |
+| 5. Conferência de caixa (sistema x conta Sicredi) | planejada, depois da etapa 4 (seção 8) |
+
+## 8. Conferência de caixa: sistema x conta Sicredi (planejada)
+
+**Objetivo:** garantir que o dinheiro que o sistema diz ter é o que existe no banco. Todo dia, uma conferência automática ou semiautomática, com alerta quando houver diferença.
+
+**A conta que precisa fechar** (o saldo do banco NÃO é igual ao saldo da "conta da Correct" do sistema, que é só a receita da Correct):
+
+> saldo da Sicredi = carteiras e pré-pago dos usuários + parceiros a receber + conta da Correct + dinheiro em trânsito (saques pedidos e ainda não pagos)
+
+O pós-pago não tem dinheiro no banco até o empregador pagar a fatura.
+
+**Camadas:**
+1. **Interna (já existe, `src/scripts/reconciliation-report.ts`):** saldos batem com a soma dos extratos. A estender com a soma de tudo que o sistema deve.
+2. **Entradas de Pix, automática:** lista de Pix recebidos no banco por período x créditos feitos pelo sistema. Alerta no Slack para Pix que está só de um lado. Depende da Sicredi liberar a listagem (padrão da API Pix do Banco Central).
+3. **Caixa do dia:** o financeiro informa o saldo do banco (ou anexa o extrato OFX/CSV) no painel admin; o sistema calcula o saldo esperado e mostra a diferença e a lista do que a explica. Automática se a Sicredi liberar API de extrato/saldo.
+4. **Histórico:** o resultado de cada dia fica guardado (saldo esperado, saldo do banco, diferença, quem conferiu) para auditoria.
+
+**Cuidados:**
+- Tarifas do banco e outras saídas fora do sistema viram lançamento de despesa na conta da Correct (`SERVICE_COST`), senão a conta nunca fecha.
+- Pix em trânsito pode gerar diferença por algumas horas: o alvo é "diferença explicada igual a zero", não igualdade a cada minuto.
+- O crédito manual (etapa 3) não mexe no banco (só troca de "balde" dentro do sistema). O saque pago (etapa 4) é a saída de dinheiro do banco.
+
+**Perguntas para a Sicredi (pendentes):**
+1. Existe API de **extrato e saldo** para a conta? Como contratar e qual o custo?
+2. Podemos **listar os Pix recebidos por período** (consulta de Pix recebidos da API Pix)?
+3. O dinheiro dos usuários e a receita da Correct ficam na **mesma conta** ou podemos ter contas separadas?
+4. Há API para **enviar** Pix (saque e repasse a parceiros)? Hoje só usamos recebimento.
