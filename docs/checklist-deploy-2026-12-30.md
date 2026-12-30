@@ -10,7 +10,7 @@ Substitui, para este deploy, o `docs/entregas-machine/checklist-deploy.md` (de 2
 | `api-correct/prisma` (submódulo) | dev | 10 commits (11 migrations) |
 | `api-correct` | dev | 38 commits |
 | `correct-admin-platform` | dev | 10 |
-| `empregador-syscorrect-lts` | **main** | 6 (já na `main`: enviar pode publicar direto, conferir antes) |
+| `empregador-syscorrect-lts` | dev | 6 (+ 2 fusões antigas de PR que a `dev` remota ainda não tem; os 6 foram movidos da `main` para a `dev` em 30/12) |
 | `megapp-correct` | dev | 8 |
 | `parceiros-correct` (portal do parceiro) | dev | 3 |
 | `partner-first-register-form`, `pdv-parceiros-syscorrect` | - | nada |
@@ -26,7 +26,7 @@ Não fazem parte: `.gitignore` alterado, `.claude/` e `organizador-bugs/` na API
 1. [ ] `prisma/` (submódulo) primeiro.
 2. [ ] `api-correct` (`dev`).
 3. [ ] Painel admin, portal do parceiro e Mega App (`dev`).
-4. [ ] Empregador (`main`): **só depois da API publicada** (ver passo 4), porque enviar para `main` pode publicar na hora.
+4. [ ] Empregador (`dev`), junto com os outros painéis.
 Enviar `dev` não publica nada se o deploy só ocorre ao juntar `dev` em `main`.
 
 ## 2. Banco de produção: migrations ANTES da API
@@ -62,7 +62,7 @@ Só quando ligar as entregas: `TAXIMACHINE_*`, `TAXIMACHINE_WEBHOOK_SECRET`, `MU
 1. [ ] **Mega App junto ou antes da API**: a transferência entre usuários passa a exigir PIN, e há textos novos ("Crédito da Correct", "Saque solicitado/estornado") e o botão "Sacar por Pix". App antigo sem o PIN não consegue transferir.
 2. [ ] **API**: juntar `dev` em `main` (PR) e esperar a Vercel terminar sem erro.
 3. [ ] **Portal do parceiro** (botão "Chamar entregador") e **painel admin** (Saques, Créditos manuais, Caixa, comprovantes de fatura, relatórios).
-4. [ ] **Empregador** (`main`): botão "Enviar comprovante", banner de fatura vencida, aba Faturas.
+4. [ ] **Empregador** (`dev` → `main`, por pull request): botão "Enviar comprovante", banner de fatura vencida, aba Faturas.
 
 ## 5. Conferência logo após a API
 - [ ] Login do admin funciona.
