@@ -2,10 +2,14 @@
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
 import { CustomError } from "../../../../../errors/custom.error";
 import { ICartRepository } from "../../repositories/cart.repository";
+import { IPartnerConfigRepository } from "../../../../Company/PartnerConfig/repositories/partner-config.repository";
 import { InputGetCartDetailsDTO, OutputGetCartDetailsDTO } from "./dto/get-cart-details.dto";
 
 export class GetCartDetailsUsecase {
-    constructor(private readonly cartRepository: ICartRepository) { }
+    constructor(
+        private readonly cartRepository: ICartRepository,
+        private readonly partnerConfigRepository: IPartnerConfigRepository,
+    ) { }
 
     async execute(input: InputGetCartDetailsDTO): Promise<OutputGetCartDetailsDTO> {
         const cartId = new Uuid(input.cartId);
@@ -43,6 +47,14 @@ export class GetCartDetailsUsecase {
             };
         });
 
+        // Entrega só é oferecida se der para cotar (coordenadas) e pagar (rua, bairro, cidade e UF) com o endereço de despacho.
+        let deliveryAvailable = false;
+        if (process.env.DELIVERY_ENABLED === 'true') {
+            const partnerConfig = await this.partnerConfigRepository.findByBusinessInfoId(cart.business_info_uuid.uuid);
+            const d = partnerConfig?.DispatchAddress;
+            deliveryAvailable = !!(d && d.line1 && d.neighborhood && d.city && d.state && d.latitude && d.longitude);
+        }
+
         const addressDto = cart.business_address ? {
             line1: cart.business_address.line1,
             line2: cart.business_address.line2,
@@ -65,7 +77,8 @@ export class GetCartDetailsUsecase {
                 total: cart.total, // Por enquanto, total é igual ao subtotal
             },
             items: itemsDto,
-            checkoutReady: isCheckoutReady
+            checkoutReady: isCheckoutReady,
+            deliveryAvailable,
         };
     }
 }

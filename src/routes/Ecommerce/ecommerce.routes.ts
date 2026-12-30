@@ -143,6 +143,9 @@ ecommerceRouter.get('/ecommerce/orders/mine', appUserIsAuth, async (request, res
 ecommerceRouter.post('/ecommerce/orders/:uuid/confirm', companyIsAuth, requireRole(['sales']), async (request, response) => {
   await orderActionsController.confirm(request, response)
 })
+ecommerceRouter.post('/ecommerce/orders/:uuid/call-courier', companyIsAuth, requireRole(['sales']), async (request, response) => {
+  await orderActionsController.callCourier(request, response)
+})
 ecommerceRouter.post('/ecommerce/orders/:uuid/reject', companyIsAuth, requireRole(['sales']), async (request, response) => {
   await orderActionsController.reject(request, response)
 })

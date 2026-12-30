@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'crypto';
 import { Router, Request, Response } from 'express';
 import { ProcessTaxiMachineWebhookUseCase } from '../modules/Ecommerce/Deliveries/useCases/process-taximachine-webhook/process-taximachine-webhook.usecase';
 import { PrismaTicketsRepository } from '../modules/Support/Tickets/repositories/implementations/prisma-tickets.repository';
@@ -13,7 +14,10 @@ webhooksRoutes.post(['/taximachine', '/webhooks/taximachine'], async (req: Reque
     try {
         const token = req.query.token;
 
-        if (token !== process.env.TAXIMACHINE_WEBHOOK_SECRET) {
+        const expected = process.env.TAXIMACHINE_WEBHOOK_SECRET;
+        const provided = typeof token === 'string' ? Buffer.from(token) : null;
+        const expectedBuf = expected ? Buffer.from(expected) : null;
+        if (!provided || !expectedBuf || provided.length !== expectedBuf.length || !timingSafeEqual(provided, expectedBuf)) {
             return res.status(401).json({ error: 'Unauthorized' });
         }
 

@@ -142,7 +142,10 @@ export class ProcessTaxiMachineWebhookUseCase {
                 return 'APPLIED' as ProcessTaxiMachineWebhookResult;
             }, { timeout: 20000 });
         } catch (err: any) {
-            if (err?.code === 'P2002') return 'DUPLICATE'; // duas entregas do mesmo evento ao mesmo tempo
+            // Só a repetição do mesmo evento (chave única event_id) é "duplicado". Outra violação de unicidade dentro
+            // da liquidação precisa falhar, para a Machine tentar de novo, e não ser engolida como duplicada.
+            const target = String(Array.isArray(err?.meta?.target) ? err.meta.target.join(',') : err?.meta?.target ?? '');
+            if (err?.code === 'P2002' && target.includes('event_id')) return 'DUPLICATE'; // duas entregas do mesmo evento ao mesmo tempo
             throw err;
         }
     }

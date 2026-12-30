@@ -6,7 +6,9 @@ export type CollaboratorItemDTO = {
     status: string;         // 'active' | 'inactive' | 'blocked'
     group_name: string;     // Ex: "Grupo Padrão", "Diretoria"
     group_value: number;
-    balance: number;        // Saldo atual em centavos (ou reais, dependendo da sua regra de exibição)
+    balance: number;        // Saldo atual em REAIS
+    current_limit: number | null;   // Pós-pago, em CENTAVOS: limite vigente neste ciclo (ou o do grupo, se ainda não definido)
+    next_cycle_limit: number | null; // Pós-pago, em CENTAVOS: redução agendada, vale a partir do próximo ciclo
     admitted_at: string | Date | null; // Data de criação do vínculo
 };
 

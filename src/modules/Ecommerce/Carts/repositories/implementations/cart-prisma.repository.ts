@@ -125,6 +125,7 @@ export class CartPrismaRepository implements ICartRepository {
             business_address,
             destination_address, // Injetando o endereço de destino tipado
             freight_amount: cartData.freight_amount || 0, // Garantindo que o frete venha junto
+            freight_quoted_at: cartData.freight_quoted_at ?? null, // Validade da cotação (usada no checkout)
             items: hydratedItems,
             created_at: cartData.created_at,
             updated_at: cartData.updated_at,

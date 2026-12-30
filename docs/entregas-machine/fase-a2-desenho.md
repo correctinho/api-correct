@@ -120,6 +120,16 @@ Cadastro por script, sem tela: `npm run seed:delivery-partner -- --document <CNP
 - Corrigido: o controlador da cotação de frete transformava todo erro em 400; agora respeita o código do erro.
 - Testes: 49 e2e de e-commerce passam (inclui os novos de entrega, e-mails e compra repetida/toque duplo); unitário do checkout passa.
 
+## Fase B: tela "Pedidos" no portal do parceiro (`parceiros-correct`)
+- Menu **Pedidos** (`/dashboard/orders`), visível para administradores e quem tem a permissão `sales` (a mesma que a API exige para confirmar/recusar).
+- Três abas: *Aguardando confirmação* (contador mm:ss por pedido, vermelho nos 2 últimos minutos), *Em andamento* (em preparo/em entrega, com o status da corrida) e *Finalizados* (entregue/cancelado, com o motivo).
+- **Confirmar pedido** e **Recusar** (com janela de confirmação, avisando que o valor volta ao cliente). Erros da API (prazo vencido, já processado, Machine fora do ar) aparecem como aviso.
+- O contador usa os segundos restantes calculados pelo servidor (`seconds_remaining`), então o relógio do computador da loja não interfere. Ao zerar, a tela consulta de novo; o cancelamento e o estorno são feitos pela API.
+- A aba de aguardando é atualizada a cada 15 s, qualquer que seja a aba aberta. Pedido novo gera aviso na tela, número no título da aba do navegador e, se a loja ligar **Aviso sonoro**, três toques (o navegador só libera o som depois de um clique; a escolha fica salva).
+- Antes de confirmar, o endereço completo e o telefone do cliente não aparecem (só bairro e cidade).
+- Verificação: `tsc` e lint sem erros nos arquivos novos; as chamadas que a tela usa (lista, confirmar, recusar, confirmar de novo = 409, listas por aba) foram testadas na API local. **A conferência visual no navegador ainda não foi feita** (o navegador automatizado não conectou).
+- Fica para depois: contador de pedidos no menu lateral fora da tela Pedidos; notificação push para a loja.
+
 ## Diário de desenvolvimento
 - 2026-12-24: desenho escrito.
 - 2026-12-24: migration da custódia aplicada no banco **local**; retenção no checkout, liberação/estorno, confirmação/recusa pela loja, cron de expiração e webhook integrado.
@@ -127,3 +137,6 @@ Cadastro por script, sem tela: `npm run seed:delivery-partner -- --document <CNP
 - 2026-12-24: code-review executado (4 pontos importantes e 3 menores); corrigidos; 15 testes e2e do fluxo.
 - Pendente: commit (primeiro o submódulo `prisma/`), aplicar a migration em produção junto com o usuário.
 - 2026-12-24: fechamento da API (carrinho reaproveitado, trava de toque duplo, `DELIVERY_ENABLED`, avisos, listagens, alerta de pedido sem id).
+- 2026-12-26: fase B (tela Pedidos no portal do parceiro) escrita e testada contra a API local; conferência visual pendente.
+- 2026-12-26: fase C (API): checkout exige PIN de transação (403 se errado/ausente), cotação de frete vence em 15 min (409), cotação exige cidade/UF, detalhe do carrinho informa `deliveryAvailable`; corrigido `findCartById` que não carregava `freight_quoted_at`. 53 testes e2e de Ecommerce passam. Mega App: escolha "Retirar na loja / Receber em casa", frete, PIN e pagamento real testados no Chrome headless contra a API local.
+- 2026-12-26: fase C2: a loja **aceita** o pedido (`/confirm`, vira PREPARING com prazo de 60 min, `ECOMMERCE_PREPARATION_MINUTES`) e depois **chama o entregador** (`POST /ecommerce/orders/:uuid/call-courier`), que é quando a corrida abre na Machine. Falha da Machine: o pedido segue em preparo e a loja tenta de novo. Passou o prazo sem chamar: cron cancela e estorna (`PREPARATION_TIMEOUT`). A loja pode cancelar durante o preparo, só antes de chamar. Migration `order_courier_call`. Achados em aberto do code-review: corrida criada na Machine com resposta perdida (precisa de `id_externo`, fase D) e aviso por e-mail antes do fim do prazo do preparo.

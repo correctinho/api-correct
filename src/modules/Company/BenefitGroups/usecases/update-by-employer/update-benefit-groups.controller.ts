@@ -3,14 +3,14 @@ import { UpdateBenefitGroupsUsecase } from "./update-benefit-groups.usecase";
 import { IBenefitGroupsRepository } from "../../repositories/benefit-groups.repository";
 import { IAppUserInfoRepository } from "../../../../AppUser/AppUserManagement/repositories/app-user-info.repository";
 import { IBusinessItemDetailsRepository } from "../../../BusinessItemsDetails/repositories/business-item-details.repository";
+import { IAppUserItemRepository } from "../../../../AppUser/AppUserManagement/repositories/app-user-item-repository";
 
 export class UpdateBenefitGroupController {
   constructor(
     private benefitGroupsRepository: IBenefitGroupsRepository,
     private userInfoRepository: IAppUserInfoRepository,
-    private employerItemsRepository: IBusinessItemDetailsRepository
-
-
+    private employerItemsRepository: IBusinessItemDetailsRepository,
+    private appUserItemRepository: IAppUserItemRepository
   ) { }
 
   async handle(req: Request, res: Response) {
@@ -21,7 +21,8 @@ export class UpdateBenefitGroupController {
       const usecase = new UpdateBenefitGroupsUsecase(
         this.benefitGroupsRepository,
         this.userInfoRepository,
-        this.employerItemsRepository
+        this.employerItemsRepository,
+        this.appUserItemRepository
       )
 
       const result = await usecase.execute(data)

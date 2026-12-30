@@ -1,3 +1,5 @@
+import { canUserItemSpend } from '../../../../../infra/databases/money-guards';
+import { pinAttemptGuard, remainingAttemptsText } from "../../../../../infra/security/pin-attempt-guard";
 import { Uuid } from "../../../../../@shared/ValueObjects/uuid.vo";
 import { IPasswordCrypto } from "../../../../../crypto/password.crypto";
 import { CustomError } from "../../../../../errors/custom.error";
@@ -25,10 +27,10 @@ export class ProcessPaymentByAppUserUsecase {
     // 1. Validamos o PIN
     // existing pin vem do middleware (req.appUser.transaction_pin)
     // incoming pin vem do body (data.incoming_pin)
-    const isPinValid = await this.hashService.compare(data.incoming_pin, data.existing_pin);
-    if (!isPinValid) {
-      throw new CustomError("Invalid Transaction PIN.", 403); // 403 Forbidden
-    }
+    await pinAttemptGuard.verify(
+      'transaction', data.appUserInfoID, data.incoming_pin, data.existing_pin, this.hashService,
+      (remaining) => new CustomError("Invalid Transaction PIN." + remainingAttemptsText(remaining), 403) // 403 Forbidden
+    );
 
     // 2. Buscamos a ENTIDADE diretamente. O método find() já a retorna hidratada.
     const transactionEntity = await this.transactionOrderRepository.find(new Uuid(data.transactionId));
@@ -55,7 +57,7 @@ export class ProcessPaymentByAppUserUsecase {
     if (!userItem) throw new CustomError("User item not found", 404);
     // 4. Validações de Negócio
     if (userItem.user_info_uuid.uuid !== data.appUserInfoID) throw new CustomError("User item is not from this user", 403);
-    if (userItem.status === "inactive" || userItem.status === "blocked") throw new CustomError("User item is not active", 403);
+    if (!canUserItemSpend(userItem.status)) throw new CustomError("User item is not active", 403);
     // 5. A verificação de saldo
     if (userItem.balance < transactionEntity.net_price) throw new CustomError("User item balance is not enough", 403);
 
@@ -71,7 +73,7 @@ export class ProcessPaymentByAppUserUsecase {
     // 7. Direcionamos para o método correto do repositório
     if (userItem.item_category === "pre_pago") {
       try {
-        const repoResult = await this.transactionOrderRepository.processSplitPrePaidPaymentTest(
+        const repoResult = await this.transactionOrderRepository.processSplitPrePaidPayment(
           transactionEntity,
           new Uuid(data.appUserInfoID)
         );
@@ -90,6 +92,8 @@ export class ProcessPaymentByAppUserUsecase {
 
         return { result: repoResult.success, finalBalance: repoResult.finalDebitedUserItemBalance / 100, cashback: repoResult.user_cashback_amount / 100 };
       } catch (err) {
+        // Segundo toque no mesmo pagamento: o primeiro já confirmou, não avisa falha nem fecha a tela.
+        if ((err as any)?.alreadyProcessed) throw err;
         let errorMessage = 'Ocorreu um erro no pagamento.';
         if (err instanceof Error) {
           errorMessage = err.message;
@@ -119,6 +123,7 @@ export class ProcessPaymentByAppUserUsecase {
 
         return { result: repoResult.success, finalBalance: repoResult.finalDebitedUserItemBalance / 100, cashback: repoResult.user_cashback_amount / 100 };
       } catch (err) {
+        if ((err as any)?.alreadyProcessed) throw err;
         // Enviamos a mesma notificação de falha para o fluxo pós-pago
         let errorMessage = 'Ocorreu um erro no pagamento.';
         if (err instanceof Error) {

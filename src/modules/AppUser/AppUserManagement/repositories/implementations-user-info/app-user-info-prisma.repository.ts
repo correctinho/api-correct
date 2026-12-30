@@ -8,6 +8,7 @@ import { randomUUID } from 'crypto';
 import { OutputFindUserDTO } from '../../usecases/UserInfo/get-user-info-by-user/dto/get-user-by-user.dto';
 import { AppUserItemEntity } from '../../entities/app-user-item.entity';
 import { EmployeeStatus } from '@prisma/client';
+import { ensureCorrectWallet, resolveCorrectItemUuid } from '../../../../../infra/databases/correct-wallet';
 
 export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
     async findByEmailUserInfo(email: string): Promise<OutputFindUserDTO | null> {
@@ -100,7 +101,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                 data: {
                     uuid: randomUUID(),
                     user_info_uuid: data.uuid.uuid,
-                    item_uuid: data.debit_benefit_uuid.uuid,
+                    item_uuid: resolveCorrectItemUuid(data.debit_benefit_uuid?.uuid),
                     item_name: 'Correct',
                     balance: 0,
                     status: 'active',
@@ -258,45 +259,11 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                 });
                 userInfoUuid = createdUserInfo.uuid; // Armazena o novo UUID.
                 console.log(`UserInfo criado com UUID: ${userInfoUuid}`);
-
-                // --- LÓGICA ADICIONAL: Cria o userItem "Correct" ---
-                // Verifica se o debit_benefit_uuid necessário está presente em userInfo
-                if (
-                    userInfo.debit_benefit_uuid &&
-                    userInfo.debit_benefit_uuid.uuid
-                ) {
-                    console.log(
-                        `Criando userItem "Correct" associado para userInfo UUID: ${userInfoUuid}`
-                    );
-                    await tx.userItem.create({
-                        data: {
-                            uuid: randomUUID(), // Gera um novo UUID para este item específico
-                            user_info_uuid: userInfoUuid, // Associa ao userInfo recém-criado
-                            item_uuid: userInfo.debit_benefit_uuid.uuid, // Pega do objeto userInfo de entrada
-                            item_name: 'Correct', // Valor fixo conforme a regra
-                            balance: 0, // Valor fixo conforme a regra
-                            status: 'active', // Valor fixo conforme a regra
-                            created_at: newDateF(new Date()), // Define a data de criação
-                            // Adicione outros campos obrigatórios do userItem aqui, se necessário.
-                            // Se business_info_uuid ou group_uuid forem obrigatórios e não
-                            // fizerem sentido para este item "Correct", você precisará ajustar
-                            // o schema ou fornecer valores padrão/nulos válidos.
-                            // Exemplo (se forem nullable ou tiverem default):
-                            // business_info_uuid: null, // Ou um UUID padrão, se aplicável
-                            // group_uuid: null, // Ou um UUID padrão, se aplicável
-                        },
-                    });
-                    console.log(`UserItem "Correct" criado com sucesso.`);
-                } else {
-                    // Loga um aviso ou lança um erro se o UUID necessário não foi fornecido
-                    console.warn(
-                        `O campo 'debit_benefit_uuid' não foi fornecido ou é inválido no objeto userInfo para o documento ${userInfo.document}. O userItem "Correct" não será criado.`
-                    );
-                    // Se a criação deste item for absolutamente mandatória, descomente a linha abaixo:
-                    // throw new Error(`Criação falhou: 'debit_benefit_uuid' é obrigatório para criar um novo usuário e seu item 'Correct'. Documento: ${userInfo.document}`);
-                }
-                // --- FIM DA LÓGICA ADICIONAL ---
             }
+
+            // Carteira Correct: todo usuário novo nasce com ela (se não houver como criá-la, o cadastro inteiro é desfeito);
+            // usuário antigo que ficou sem passa a ter. Não duplica.
+            await ensureCorrectWallet(tx, userInfoUuid, userInfo.debit_benefit_uuid?.uuid);
 
             // 2. Processa o array employeeItem (UserItems) usando upsert (INDEPENDENTE DE CREATE/UPDATE do userInfo).
             // Esta parte continua como antes, garantindo que os itens do CSV sejam processados.
@@ -321,7 +288,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                             business_info_uuid: item.business_info_uuid.uuid,
                             item_uuid: item.item_uuid.uuid,
                             item_name: item.item_name,
-                            balance: item.balance,
+                            balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                             group_uuid: item.group_uuid.uuid,
                             status: item.status,
                             blocked_at: item.blocked_at,
@@ -337,7 +304,6 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                             business_info_uuid: item.business_info_uuid.uuid,
                             item_uuid: item.item_uuid.uuid,
                             item_name: item.item_name,
-                            balance: item.balance,
                             group_uuid: item.group_uuid.uuid,
                             status: item.status,
                             blocked_at: item.blocked_at,
@@ -417,7 +383,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                         business_info_uuid: item.business_info_uuid.uuid,
                         item_uuid: item.item_uuid.uuid,
                         item_name: item.item_name,
-                        balance: item.balance,
+                        balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                         group_uuid: item.group_uuid.uuid,
                         status: item.status,
                         blocked_at: item.blocked_at,
@@ -448,7 +414,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                 data: {
                     uuid: randomUUID(),
                     user_info_uuid: data.uuid.uuid,
-                    item_uuid: data.debit_benefit_uuid.uuid,
+                    item_uuid: resolveCorrectItemUuid(data.debit_benefit_uuid?.uuid),
                     item_name: 'Correct',
                     balance: 0,
                     status: 'active',
@@ -540,7 +506,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                         business_info_uuid: item.business_info_uuid.uuid,
                         item_uuid: item.item_uuid.uuid,
                         item_name: item.item_name,
-                        balance: item.balance,
+                        balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                         group_uuid: item.group_uuid.uuid,
                         status: item.status,
                         blocked_at: item.blocked_at,
@@ -627,7 +593,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                         business_info_uuid: item.business_info_uuid.uuid,
                         item_uuid: item.item_uuid.uuid,
                         item_name: item.item_name,
-                        balance: item.balance,
+                        balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                         group_uuid: item.group_uuid.uuid,
                         status: item.status,
                         blocked_at: item.blocked_at,
@@ -658,7 +624,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                 data: {
                     uuid: randomUUID(),
                     user_info_uuid: data.uuid.uuid,
-                    item_uuid: data.debit_benefit_uuid.uuid,
+                    item_uuid: resolveCorrectItemUuid(data.debit_benefit_uuid?.uuid),
                     item_name: 'Correct',
                     balance: 0,
                     status: 'active',
@@ -816,6 +782,8 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
         employeeInfoEntity: AppUserInfoEntity,
         employeeItemEntity: AppUserItemEntity[]
     ): Promise<any> {
+        // Usuário que já existia e ficou sem carteira Correct passa a ter uma.
+        await prismaClient.$transaction((tx) => ensureCorrectWallet(tx, employeeInfoEntity.uuid.uuid, employeeInfoEntity.debit_benefit_uuid?.uuid));
         const [employee, employeeItems, userInfo] =
             await prismaClient.$transaction([
                 prismaClient.employee.create({
@@ -845,7 +813,7 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                             business_info_uuid: item.business_info_uuid.uuid,
                             item_uuid: item.item_uuid.uuid,
                             item_name: item.item_name,
-                            balance: item.balance,
+                            balance: 0, // saldo nunca entra por aqui: só por crédito com extrato (ativação do pós-pago ou recarga do pré-pago)
                             group_uuid: item.group_uuid.uuid,
                             status: item.status,
                             blocked_at: item.blocked_at,
@@ -977,18 +945,8 @@ export class AppUserInfoPrismaRepository implements IAppUserInfoRepository {
                     },
                 });
 
-                // Cria o userItem associado
-                await tx.userItem.create({
-                    data: {
-                        uuid: randomUUID(), // Gera um novo UUID para o userItem
-                        user_info_uuid: data.uuid.uuid, // Associa ao userInfo recém-criado
-                        item_uuid: data.debit_benefit_uuid.uuid, // Usa o UUID do benefício/débito passado
-                        item_name: 'Correct', // Valor fixo conforme a regra
-                        balance: 0, // Valor fixo conforme a regra
-                        status: 'active', // Valor fixo conforme a regra
-                        created_at: newDateF(new Date()), // Use sua função helper ou new Date()
-                    },
-                });
+                // Cria a carteira Correct do usuário
+                await ensureCorrectWallet(tx, data.uuid.uuid, data.debit_benefit_uuid?.uuid);
             }
         });
     }

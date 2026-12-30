@@ -4,6 +4,7 @@ import { Router, request, response } from "express";
 import uploadConfig from '../../infra/shared/multer/multer.csv.memory.config'
 import multer from 'multer'
 import { authenticateAppUserController } from "../../modules/AppUser/AppUserManagement/usecases/UserAuth/app-user-authentication";
+import { withdrawalsController } from "../../modules/Withdrawals/presentation/withdrawals.factory";
 import { appUserIsAuth } from "../../infra/shared/middlewares/AppUser/app-user-auth.middleware";
 import { userDetailsController } from "../../modules/AppUser/AppUserManagement/usecases/UserAuth/app-user-details";
 import { createDocumentsController } from "../../modules/AppUser/AppUserManagement/usecases/DocumentsValidation/create-documents-validation";
@@ -50,6 +51,11 @@ appUserRouter.post("/login-app-user", async (request, response) => {
 })
 
 //User details Authenticated by user
+// saque da carteira Correct: pedir (com PIN), ver histórico e limites, cancelar enquanto estiver Solicitado
+appUserRouter.post("/app-user/withdrawals", appUserIsAuth, (req, res) => withdrawalsController.request(req, res));
+appUserRouter.get("/app-user/withdrawals", appUserIsAuth, (req, res) => withdrawalsController.listMine(req, res));
+appUserRouter.post("/app-user/withdrawals/:uuid/cancel", appUserIsAuth, (req, res) => withdrawalsController.cancel(req, res));
+
 appUserRouter.get("/app-user", appUserIsAuth, async (request, response) => {
     await userDetailsController.handle(request, response)
 })

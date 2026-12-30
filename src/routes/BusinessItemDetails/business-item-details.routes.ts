@@ -1,3 +1,11 @@
+import { invoiceProofController } from "../../modules/Invoices/presentation/invoice-proof.factory";
+import { receiveInvoiceProofFile } from "../../modules/Invoices/presentation/controllers/invoice-proof.controller";
+import { InvoiceAlertController } from "../../modules/Invoices/presentation/controllers/invoice-alert.controller";
+import { GetInvoiceAlertUsecase } from "../../modules/Invoices/application/usecases/get-invoice-alert.usecase";
+import { SetPostpaidSuspensionUsecase } from "../../modules/Invoices/application/usecases/set-postpaid-suspension.usecase";
+import { InvoicesPrismaRepository } from "../../modules/Invoices/infra/databases/prisma/repositories/invoices.prisma.repository";
+import { requireRole } from "../../infra/shared/middlewares/CompanyAdmin/role.middleware";
+import { companyInvoiceReportController } from "../../modules/Invoices/presentation";
 import { getEmployerInvoicesController } from "../../modules/Company/BusinessItemsDetails/usecases/BusinessPostPaidItemsManagement/get-employer-invoices";
 import { listAllRechargeOrdersController } from "../../modules/Company/BusinessItemsDetails/usecases/BusinessPrePaidItemsManagement/list-all-recharge-orders";
 import { Router } from "express";
@@ -21,6 +29,7 @@ import { uploadRechargeReceiptController } from "../../modules/Company/BusinessI
 import multer from "multer";
 import { uploadImage, uploadDocument } from "../../infra/shared/multer/multer-memory.config";
 
+const invoiceAlertController = new InvoiceAlertController(new SetPostpaidSuspensionUsecase(new InvoicesPrismaRepository()), new GetInvoiceAlertUsecase(new InvoicesPrismaRepository()));
 export const businessItemDetailsRouter = Router()
 
 /*****CORRECT ENDPOINTS****** */
@@ -86,6 +95,7 @@ businessItemDetailsRouter.get("/business/item/details/:id/employer", companyIsAu
 businessItemDetailsRouter.get(
     "/business/item/details/:id/collaborators",
     companyIsAuth,
+    requireRole(['collaborators']),
     async (request, response) => {
         await listCollaboratorsByBenefitController.handle(request, response)
     }
@@ -129,6 +139,18 @@ businessItemDetailsRouter.post("/internal/webhooks/postpaid-rollover", ensureApi
 })
 
 // List Employer Invoices
-businessItemDetailsRouter.get("/business/invoices", companyIsAuth, async (request, response) => {
+businessItemDetailsRouter.get("/business/invoices", companyIsAuth, requireRole(["finances"]), async (request, response) => {
     await getEmployerInvoicesController.handle(request, response);
 });
+
+// Aviso no painel do empregador: fatura vencida e/ou compras do pós-pago suspensas (só Financeiro). Declarada antes de /business/invoices/:uuid.
+businessItemDetailsRouter.get("/business/invoices/alert", companyIsAuth, requireRole(["finances"]), (req, res) => invoiceAlertController.alert(req, res));
+
+// Comprovante de pagamento da fatura (só Financeiro): enviar e acompanhar o status
+businessItemDetailsRouter.post("/business/invoices/:uuid/proofs", companyIsAuth, requireRole(["finances"]), receiveInvoiceProofFile, (req, res) => invoiceProofController.uploadByCompany(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/proofs", companyIsAuth, requireRole(["finances"]), (req, res) => invoiceProofController.listByCompany(req, res));
+
+// Employer invoice report (same data as the Correct admin sees), limited to the logged company and to admin/finances users
+businessItemDetailsRouter.get("/business/invoices/:uuid", companyIsAuth, requireRole(["finances"]), (req, res) => companyInvoiceReportController.json(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/export.csv", companyIsAuth, requireRole(["finances"]), (req, res) => companyInvoiceReportController.csv(req, res));
+businessItemDetailsRouter.get("/business/invoices/:uuid/export.pdf", companyIsAuth, requireRole(["finances"]), (req, res) => companyInvoiceReportController.pdf(req, res));

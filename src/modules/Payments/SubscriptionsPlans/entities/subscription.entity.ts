@@ -125,25 +125,26 @@ export class SubscriptionEntity {
         this._status = SubscriptionStatus.ACTIVE;
         this._updated_at = now;
 
-        // 2. Lógica de Datas (O Pulo do Gato)
-        // Se a data de início original já passou, resetamos o ciclo para começar AGORA.
+        // 2. Lógica de Datas
+        // A duração do ciclo foi definida na criação (mensal ou anual, conforme o plano).
+        // Guardamos essa duração antes de mexer na data de início, para um plano anual
+        // pago por Pix não virar mensal.
+        const cycleMs =
+            this._start_date && this._next_billing_date
+                ? this._next_billing_date.getTime() - this._start_date.getTime()
+                : 0;
+
+        // Se a data de início original já passou, resetamos o ciclo: o serviço começa agora.
         if (!this._start_date || this._start_date < now) {
-            console.log(
-                `[SubscriptionEntity] Pagamento confirmado tardiamente. Ajustando início do ciclo de ${this._start_date?.toISOString()} para ${now.toISOString()}`
-            );
-
-            // O início do serviço é agora.
             this._start_date = now;
-
-            // 3. Recalcula o próximo vencimento usando o período passado como argumento
-            this._next_billing_date = this.calculateNextBillingDate(
-                this._start_date,
-                billingPeriod
-            );
-            console.log(
-                `[SubscriptionEntity] Próximo vencimento recalculado para: ${this._next_billing_date.toISOString()}`
-            );
+            this._next_billing_date =
+                cycleMs > 0
+                    ? new Date(now.getTime() + cycleMs)
+                    : this.calculateNextBillingDate(now, billingPeriod);
         }
+
+        // 3. Sem data de término a assinatura nunca expira: o fim do ciclo é o fim da assinatura.
+        this._end_date = this._next_billing_date;
 
         // 4. Valida o estado final
         this.validate();

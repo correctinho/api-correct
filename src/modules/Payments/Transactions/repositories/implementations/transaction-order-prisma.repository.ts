@@ -1,3 +1,4 @@
+import { renewCycleLimit } from '../../../../../infra/databases/postpaid-limit';
 import { Uuid } from '../../../../../@shared/ValueObjects/uuid.vo';
 import {
   TransactionEntity,
@@ -24,7 +25,6 @@ import {
   TransactionType,
   UserItemEventType,
 } from '@prisma/client';
-import { CalculateSplitPrePaidOutput } from '../../../../../paymentSplit/prePaidSplit';
 import { CustomError } from '../../../../../errors/custom.error';
 import {
   calculateB2BCycleSettlementDateAsDate,
@@ -32,6 +32,8 @@ import {
   calculatePrePaidCycleSettlementDateAsDate,
   newDateF,
 } from '../../../../../utils/date';
+import { claimPendingTransaction, debitUserItemGuarded } from '../../../../../infra/databases/money-guards';
+import { findInvoiceLineForSale, refundInvoicedSaleToCorrectWallet } from '../../../../../infra/databases/employer-invoice';
 import { prismaClient } from '../../../../../infra/databases/prisma.config';
 import { OfflineTokenEntity } from '../../../OfflineTokens/entities/offline-token.entity';
 
@@ -182,15 +184,14 @@ export class TransactionOrderPrismaRepository
           409
         );
       }
-      if (debitedUserItem.balance < totalAmountToDecrement) {
-        throw new CustomError(
-          `Insufficient balance in UserItem ${debitedUserItemId}. Required: ${totalAmountToDecrement}, Available: ${debitedUserItem.balance}`,
-          403
-        );
-      }
-      const debitedUserItemBalanceBefore = debitedUserItem.balance;
-      const debitedUserItemBalanceAfter =
-        debitedUserItemBalanceBefore - totalAmountToDecrement;
+      const debitedUserItemBalanceAfter = await debitUserItemGuarded(
+        tx,
+        debitedUserItemId,
+        totalAmountToDecrement,
+        `Insufficient balance in UserItem ${debitedUserItemId}. Required: ${totalAmountToDecrement}`
+      );
+      const debitedUserItemBalanceBefore =
+        debitedUserItemBalanceAfter + totalAmountToDecrement;
 
       // 2. Buscar UserItem "Correct" para o cashback
       const correctUserItem = await tx.userItem.findFirst({
@@ -235,8 +236,8 @@ export class TransactionOrderPrismaRepository
         );
       }
       const businessAccountId = currentBusinessAccount.uuid;
-      const businessBalanceBefore = currentBusinessAccount.balance;
-      const businessBalanceAfter =
+      let businessBalanceBefore = currentBusinessAccount.balance;
+      let businessBalanceAfter =
         businessBalanceBefore + netAmountToCreditBusiness;
 
       // 4. Buscar CorrectAccount da Plataforma
@@ -250,51 +251,48 @@ export class TransactionOrderPrismaRepository
         );
       }
       const correctAccountId = currentCorrectAccount.uuid;
-      const correctBalanceBefore = currentCorrectAccount.balance;
-      const correctBalanceAfter =
+      let correctBalanceBefore = currentCorrectAccount.balance;
+      let correctBalanceAfter =
         correctBalanceBefore + netAmountToCreditPlatform;
 
       // --- Executar Atualizações ---
 
-      // 5. Debitar UserItem DEBITADO
-      await tx.userItem.update({
-        where: { uuid: debitedUserItemId },
-        data: {
-          balance: { decrement: totalAmountToDecrement },
-          updated_at: newDateF(new Date()),
-        },
-      });
-
       // 6. Creditar BusinessAccount do Parceiro
-      await tx.businessAccount.update({
+      const businessRow = await tx.businessAccount.update({
         where: { uuid: businessAccountId },
         data: {
           balance: { increment: netAmountToCreditBusiness },
           updated_at: newDateF(new Date()),
         },
       });
+      businessBalanceAfter = businessRow.balance;
+      businessBalanceBefore = businessRow.balance - netAmountToCreditBusiness;
 
       // 7. Creditar CorrectAccount da Plataforma
-      await tx.correctAccount.update({
+      const platformRow = await tx.correctAccount.update({
         where: { uuid: correctAccountId },
         data: {
           balance: { increment: netAmountToCreditPlatform },
           updated_at: newDateF(new Date()),
         },
       });
+      correctBalanceAfter = platformRow.balance;
+      correctBalanceBefore = platformRow.balance - netAmountToCreditPlatform;
 
       // 8. Creditar CASHBACK no UserItem "Correct" do Usuário
-      await tx.userItem.update({
+      const cashbackRow = await tx.userItem.update({
         where: { uuid: correctUserItemId },
         data: {
           balance: { increment: cashbackAmountToCreditUser },
           updated_at: newDateF(new Date()),
         },
       });
+      correctItemBalanceAfterCashback = cashbackRow.balance;
+      correctItemBalanceBeforeCashback = cashbackRow.balance - cashbackAmountToCreditUser;
 
       // NOVO: 9. Atualizar o OfflineToken para CONSUMED e last_used_at/last_accessed_at
-      await tx.offlineToken.update({
-        where: { uuid: offlineTokenUuid },
+      const tokenClaimed = await tx.offlineToken.updateMany({
+        where: { uuid: offlineTokenUuid, status: OfflineTokenStatus.ACTIVE },
         data: {
           status: OfflineTokenStatus.CONSUMED,
           last_used_at: new Date(),
@@ -302,6 +300,9 @@ export class TransactionOrderPrismaRepository
           updated_at: new Date(),
         },
       });
+      if (tokenClaimed.count === 0) {
+        throw new CustomError('Offline token já utilizado ou não está mais ativo.', 409);
+      }
       // NOVO: 10. Criar registro no OfflineTokenHistory
       await tx.offlineTokenHistory.create({
         data: {
@@ -430,6 +431,24 @@ export class TransactionOrderPrismaRepository
         );
       }
 
+      // Reivindica a cobrança de forma atômica: só quem ainda a encontra pendente credita.
+      // Reenvios simultâneos do aviso do banco perdem aqui e nada é creditado em dobro.
+      const claimed = await tx.transactions.updateMany({
+        where: { uuid: transactionUuidString, status: TransactionStatus.pending },
+        data: {
+          status: transactionEntity.status,
+          paid_at: transactionEntity.paid_at,
+          pix_e2e_id: transactionEntity.pix_e2e_id,
+          updated_at: transactionEntity.updated_at,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new CustomError(
+          `Transaction ${transactionUuidString} was already processed (not pending).`,
+          409
+        );
+      }
+
       const creditedUserItemUuid = dbTransaction.user_item_uuid; // Use o da transação do DB
       if (!creditedUserItemUuid) {
         throw new CustomError(
@@ -475,17 +494,7 @@ export class TransactionOrderPrismaRepository
         },
       });
 
-      // 3. Atualizar a Transação com os dados da entidade
-      await tx.transactions.update({
-        where: { uuid: transactionUuidString },
-        data: {
-          status: transactionEntity.status, // Usa o status já definido na entidade (success)
-          paid_at: transactionEntity.paid_at, // Usa a data definida na entidade (string)
-          pix_e2e_id: transactionEntity.pix_e2e_id, // Usa o endToEndId definido na entidade
-          updated_at: transactionEntity.updated_at, // Usa o updated_at definido na entidade
-          // Não alteramos provider_tx_id aqui, ele deve ter sido definido na criação da cobrança
-        },
-      });
+      // 3. A transação já foi atualizada na reivindicação acima.
       return {
         success: true,
         finalCreditedUserItemBalance: creditedItemBalanceAfter,
@@ -671,224 +680,6 @@ export class TransactionOrderPrismaRepository
 
   async processSplitPrePaidPayment(
     transactionEntity: TransactionEntity,
-    splitOutput: CalculateSplitPrePaidOutput,
-    userInfoUuid: Uuid
-  ): Promise<{
-    success: boolean;
-    finalDebitedUserItemBalance: number;
-    user_cashback_amount: number;
-  }> {
-    // Extrair IDs e valores necessários para clareza
-    const debitedUserItemId = transactionEntity.user_item_uuid?.uuid; // UUID do benefício que está sendo debitado
-    const transactionId = transactionEntity.uuid.uuid;
-
-    const favoredBusinessInfoId =
-      transactionEntity.favored_business_info_uuid?.uuid;
-    const totalAmountToDecrement = transactionEntity.net_price; // Valor total gasto pelo usuário
-    const netAmountToCreditBusiness = splitOutput.partnerNetAmount;
-    const netAmountToCreditPlatform = splitOutput.platformNetAmount;
-    const cashbackAmountToCreditUser = splitOutput.userCashbackAmount; // Valor do cashback a ser creditado
-
-    const result = await prismaClient.$transaction(async (tx) => {
-      // 1. Buscar UserItem DEBITADO e verificar saldo atomicamente
-      const debitedUserItem = await tx.userItem.findUnique({
-        where: { uuid: debitedUserItemId },
-        select: { balance: true, user_info_uuid: true }, // Buscar saldo e ID do usuário
-      });
-      if (!debitedUserItem) {
-        throw new CustomError(
-          `Debited UserItem with UUID ${debitedUserItemId} not found.`,
-          404
-        );
-      }
-      // Verificar se o item pertence ao usuário correto (segurança adicional)
-      if (debitedUserItem.user_info_uuid !== userInfoUuid.uuid) {
-        throw new CustomError(
-          `Debited UserItem ${debitedUserItemId} does not belong to user ${userInfoUuid}.`,
-          409
-        );
-      }
-
-      // Verificação atômica do saldo
-      if (debitedUserItem.balance < totalAmountToDecrement) {
-        throw new CustomError(
-          `Insufficient balance in UserItem ${debitedUserItemId}. Required: ${totalAmountToDecrement}, Available: ${debitedUserItem.balance}`,
-          403
-        );
-      }
-      const debitedUserItemBalanceBefore = debitedUserItem.balance;
-      const debitedUserItemBalanceAfter =
-        debitedUserItemBalanceBefore - totalAmountToDecrement;
-
-      // 2. Buscar UserItem "Correct" para o cashback
-      const correctUserItem = await tx.userItem.findFirst({
-        where: {
-          user_info_uuid: userInfoUuid.uuid, // Do mesmo usuário
-          item_name: 'Correct', // Com o nome "Correct"
-        },
-        select: { uuid: true, balance: true },
-      });
-
-      if (!correctUserItem) {
-        // Importante: O usuário PRECISA ter um item "Correct" para receber cashback
-        throw new CustomError(
-          `User ${userInfoUuid.uuid} does not have a 'Correct' UserItem to receive cashback.`,
-          404
-        );
-      }
-      const correctUserItemId = correctUserItem.uuid;
-      const correctItemBalanceBeforeCashback = correctUserItem.balance;
-      const correctItemBalanceAfterCashback =
-        correctItemBalanceBeforeCashback + cashbackAmountToCreditUser;
-
-      // 3. Buscar saldo atual da BusinessAccount
-      const currentBusinessAccount = await tx.businessAccount.findFirst({
-        // Usar findFirst pois a relação pode não ser unique no schema (embora devesse ser)
-        where: { business_info_uuid: favoredBusinessInfoId }, // Busca pelo ID do BusinessInfo
-        select: { uuid: true, balance: true }, // Seleciona o UUID e o saldo
-      });
-      if (!currentBusinessAccount) {
-        // Se a conta da empresa DEVE existir para a transação, lançar erro
-        throw new CustomError(
-          `BusinessAccount associated with BusinessInfo ${favoredBusinessInfoId} not found.`,
-          404
-        );
-      }
-      const businessAccountId = currentBusinessAccount.uuid; // <<< Pega o UUID aqui
-      const businessBalanceBefore = currentBusinessAccount.balance;
-      const businessBalanceAfter =
-        businessBalanceBefore + netAmountToCreditBusiness;
-
-      // 4. Buscar CorrectAccount (assumindo que só existe uma)
-      const currentCorrectAccount = await tx.correctAccount.findFirst({
-        // findFirst pois não há ID único óbvio para buscar
-        select: { uuid: true, balance: true }, // Seleciona o UUID e o saldo
-      });
-      if (!currentCorrectAccount) {
-        // A conta da plataforma DEVE existir
-        throw new CustomError(
-          `CorrectAccount not found. System configuration error.`,
-          500
-        );
-      }
-      const correctAccountId = currentCorrectAccount.uuid; // <<< Pega o UUID aqui
-      const correctBalanceBefore = currentCorrectAccount.balance;
-      const correctBalanceAfter =
-        correctBalanceBefore + netAmountToCreditPlatform;
-
-      // --- Executar Atualizações ---
-
-      // 5. Debitar UserItem DEBITADO
-      await tx.userItem.update({
-        where: { uuid: debitedUserItemId },
-        data: {
-          balance: { decrement: totalAmountToDecrement },
-          updated_at: transactionEntity.updated_at,
-        },
-      });
-
-      // 6. Creditar BusinessAccount
-      await tx.businessAccount.update({
-        where: { uuid: businessAccountId }, // Usa o ID buscado
-        data: {
-          balance: { increment: netAmountToCreditBusiness },
-          updated_at: transactionEntity.updated_at,
-        },
-      });
-
-      // 7. Creditar CorrectAccount
-      await tx.correctAccount.update({
-        where: { uuid: correctAccountId }, // Usa o ID buscado
-        data: {
-          balance: { increment: netAmountToCreditPlatform },
-          updated_at: transactionEntity.updated_at,
-        },
-      });
-      // 8. Creditar CASHBACK no UserItem "Correct"
-      await tx.userItem.update({
-        where: { uuid: correctUserItemId },
-        data: {
-          balance: { increment: cashbackAmountToCreditUser },
-          updated_at: transactionEntity.updated_at,
-        },
-      });
-      // 9. Histórico GASTO UserItem DEBITADO
-      await tx.userItemHistory.create({
-        data: {
-          user_item_uuid: debitedUserItemId,
-          event_type: UserItemEventType.ITEM_SPENT,
-          amount: -totalAmountToDecrement,
-          balance_before: debitedUserItemBalanceBefore,
-          balance_after: debitedUserItemBalanceAfter,
-          related_transaction_uuid: transactionId,
-        },
-      });
-
-      // 10. Histórico CASHBACK UserItem "Correct"
-      await tx.userItemHistory.create({
-        data: {
-          user_item_uuid: correctUserItemId,
-          event_type: UserItemEventType.CASHBACK_RECEIVED,
-          amount: cashbackAmountToCreditUser,
-          balance_before: correctItemBalanceBeforeCashback,
-          balance_after: correctItemBalanceAfterCashback,
-          related_transaction_uuid: transactionId,
-        },
-      });
-
-      // 11. Histórico BusinessAccount
-      await tx.businessAccountHistory.create({
-        data: {
-          business_account_uuid: businessAccountId, // Usa o ID buscado
-          event_type: BusinessAccountEventType.PAYMENT_RECEIVED,
-          amount: netAmountToCreditBusiness,
-          balance_before: businessBalanceBefore,
-          balance_after: businessBalanceAfter,
-          related_transaction_uuid: transactionId,
-        },
-      });
-
-      // 12. Histórico CorrectAccount
-      await tx.correctAccountHistory.create({
-        data: {
-          correct_account_uuid: correctAccountId, // Usa o ID buscado
-          event_type: CorrectAccountEventType.PLATFORM_FEE_COLLECTED,
-          amount: netAmountToCreditPlatform,
-          balance_before: correctBalanceBefore,
-          balance_after: correctBalanceAfter,
-          related_transaction_uuid: transactionId,
-        },
-      });
-
-      // 13. Atualizar Status da Transação Original
-      await tx.transactions.update({
-        where: { uuid: transactionId },
-        data: {
-          status: 'success',
-          cashback: cashbackAmountToCreditUser,
-          fee_amount: splitOutput.platformGrossAmount,
-          user_item_uuid: debitedUserItemId,
-          favored_business_info_uuid: favoredBusinessInfoId,
-          updated_at: transactionEntity.updated_at,
-        },
-      });
-
-      // Retornar sucesso e o saldo final do item DEBITADO
-      return {
-        success: true,
-        finalDebitedUserItemBalance: debitedUserItemBalanceAfter,
-        user_cashback_amount: cashbackAmountToCreditUser,
-      };
-    }); // Fim do $transaction
-
-    return {
-      success: result.success,
-      finalDebitedUserItemBalance: result.finalDebitedUserItemBalance,
-      user_cashback_amount: cashbackAmountToCreditUser,
-    }; // Retorna o resultado da transação
-  }
-  async processSplitPrePaidPaymentTest(
-    transactionEntity: TransactionEntity,
     userInfoUuid: Uuid
   ): Promise<{
     success: boolean;
@@ -926,15 +717,15 @@ export class TransactionOrderPrismaRepository
       }
 
       // Verificação atômica do saldo
-      if (debitedUserItem.balance < totalAmountToDecrement) {
-        throw new CustomError(
-          `Insufficient balance in UserItem ${debitedUserItemId}. Required: ${totalAmountToDecrement}, Available: ${debitedUserItem.balance}`,
-          403
-        );
-      }
-      const debitedUserItemBalanceBefore = debitedUserItem.balance;
-      const debitedUserItemBalanceAfter =
-        debitedUserItemBalanceBefore - totalAmountToDecrement;
+      await claimPendingTransaction(tx, transactionId);
+      const debitedUserItemBalanceAfter = await debitUserItemGuarded(
+        tx,
+        debitedUserItemId,
+        totalAmountToDecrement,
+        `Insufficient balance in UserItem ${debitedUserItemId}. Required: ${totalAmountToDecrement}`
+      );
+      const debitedUserItemBalanceBefore =
+        debitedUserItemBalanceAfter + totalAmountToDecrement;
 
       // 2. Buscar UserItem "Correct" para o cashback
       const correctUserItem = await tx.userItem.findFirst({
@@ -983,8 +774,8 @@ export class TransactionOrderPrismaRepository
         );
       }
       const businessAccountId = currentBusinessAccount.uuid; // <<< Pega o UUID aqui
-      const businessBalanceBefore = currentBusinessAccount.balance;
-      const businessBalanceAfter =
+      let businessBalanceBefore = currentBusinessAccount.balance;
+      let businessBalanceAfter =
         businessBalanceBefore + netAmountToCreditBusiness;
 
       // 4. Buscar CorrectAccount (assumindo que só existe uma)
@@ -1000,46 +791,43 @@ export class TransactionOrderPrismaRepository
         );
       }
       const correctAccountId = currentCorrectAccount.uuid; // <<< Pega o UUID aqui
-      const correctBalanceBefore = currentCorrectAccount.balance;
-      const correctBalanceAfter =
+      let correctBalanceBefore = currentCorrectAccount.balance;
+      let correctBalanceAfter =
         correctBalanceBefore + netAmountToCreditPlatform;
 
       // --- Executar Atualizações ---
 
-      // 5. Debitar UserItem DEBITADO
-      await tx.userItem.update({
-        where: { uuid: debitedUserItemId },
-        data: {
-          balance: { decrement: totalAmountToDecrement },
-          updated_at: transactionEntity.updated_at,
-        },
-      });
-
       // 6. Creditar BusinessAccount
-      await tx.businessAccount.update({
+      const businessRow = await tx.businessAccount.update({
         where: { uuid: businessAccountId }, // Usa o ID buscado
         data: {
           balance: { increment: netAmountToCreditBusiness },
           updated_at: transactionEntity.updated_at,
         },
       });
+      businessBalanceAfter = businessRow.balance;
+      businessBalanceBefore = businessRow.balance - netAmountToCreditBusiness;
 
       // 7. Creditar CorrectAccount
-      await tx.correctAccount.update({
+      const platformRow = await tx.correctAccount.update({
         where: { uuid: correctAccountId }, // Usa o ID buscado
         data: {
           balance: { increment: netAmountToCreditPlatform },
           updated_at: transactionEntity.updated_at,
         },
       });
+      correctBalanceAfter = platformRow.balance;
+      correctBalanceBefore = platformRow.balance - netAmountToCreditPlatform;
       // 8. Creditar CASHBACK no UserItem "Correct"
-      await tx.userItem.update({
+      const cashbackRow = await tx.userItem.update({
         where: { uuid: correctUserItemId },
         data: {
           balance: { increment: cashbackAmountToCreditUser },
           updated_at: transactionEntity.updated_at,
         },
       });
+      correctItemBalanceAfterCashback = cashbackRow.balance;
+      correctItemBalanceBeforeCashback = cashbackRow.balance - cashbackAmountToCreditUser;
 
       // 9. Histórico GASTO UserItem DEBITADO
       await tx.userItemHistory.create({
@@ -1132,7 +920,9 @@ export class TransactionOrderPrismaRepository
     const favoredBusinessInfoId = dataToSave.favored_business_info_uuid;
     const totalAmountToDecrement = dataToSave.net_price;
     const netAmountToCreateAsCredit = dataToSave.partner_credit_amount;
-    const netAmountToCreditPlatform = dataToSave.fee_amount;
+    // Taxa LÍQUIDA (taxa bruta menos o cashback que a plataforma dá ao usuário), como nos demais fluxos:
+    // creditar a bruta e ainda pagar o cashback ao usuário criava dinheiro (R$ 1,00 a mais a cada R$ 100,00).
+    const netAmountToCreditPlatform = dataToSave.platform_net_fee_amount;
     const cashbackAmountToCreditUser = dataToSave.cashback;
 
     // 2. Início da Transação Atômica
@@ -1167,12 +957,15 @@ export class TransactionOrderPrismaRepository
           403
         );
       }
-      if (debitedUserItem.balance < totalAmountToDecrement) {
-        throw new CustomError(
-          `Limite de crédito insuficiente no benefício.`,
-          403
-        );
-      }
+      await claimPendingTransaction(tx, transactionId);
+      const debitedUserItemBalanceAfter = await debitUserItemGuarded(
+        tx,
+        debitedUserItemId,
+        totalAmountToDecrement,
+        `Limite de crédito insuficiente no benefício.`
+      );
+      const debitedUserItemBalanceBefore =
+        debitedUserItemBalanceAfter + totalAmountToDecrement;
 
       // 2.1.5 Leitura da Configuração de Ciclo do Empregador
       const employerDetails = await tx.employerItemDetails.findFirst({
@@ -1191,10 +984,6 @@ export class TransactionOrderPrismaRepository
       }
 
       const employerCutoffDay = employerDetails.cycle_end_day;
-
-      const debitedUserItemBalanceBefore = debitedUserItem.balance;
-      const debitedUserItemBalanceAfter =
-        debitedUserItemBalanceBefore - totalAmountToDecrement;
 
       // 2.2. Leitura da Carteira de Cashback "Correct"
       const correctUserItem = await tx.userItem.findFirst({
@@ -1247,12 +1036,6 @@ export class TransactionOrderPrismaRepository
 
       // --- 3. Execução das Operações de Escrita ---
 
-      // 3.1. Debitar o limite do benefício do usuário
-      await tx.userItem.update({
-        where: { uuid: debitedUserItemId },
-        data: { balance: { decrement: totalAmountToDecrement } },
-      });
-
       // 3.2. Creditar a taxa na conta da Correct
       await tx.correctAccount.update({
         where: { uuid: correctAccountId },
@@ -1269,9 +1052,14 @@ export class TransactionOrderPrismaRepository
       // const settlementDate = calculatePostPaid(
       //   new Date()
       // );
+      const employerInfo = await tx.businessInfo.findUnique({
+        where: { uuid: debitedUserItem.business_info_uuid },
+        select: { timezone: true },
+      });
       const settlementDate = calculatePostPaidCycleSettlementDateAsDate(
         new Date(),
-        employerCutoffDay
+        employerCutoffDay,
+        employerInfo?.timezone || 'America/Campo_Grande'
       );
 
       await tx.partnerCredit.create({
@@ -1576,6 +1364,8 @@ export class TransactionOrderPrismaRepository
     const result = await prismaClient.$transaction(async (tx) => {
       // --- PASSO 1: INICIALIZAÇÃO E PREPARAÇÃO ---
       const transactionJson = transaction.toJSON();
+      // Reivindica a cobrança: dois pagamentos simultâneos da mesma cobrança não podem passar os dois.
+      await claimPendingTransaction(tx, transactionJson.uuid);
       let amountToPayInCents = transactionJson.net_price;
       const cashbackAmountToCreditPayer = transactionJson.cashback || 0; // O Cashback total da compra
       
@@ -1621,13 +1411,17 @@ export class TransactionOrderPrismaRepository
         const updatedCreditJson = creditToSpend.toJSON();
 
         // 2. Persiste a alteração do crédito gasto no banco
-        await tx.partnerCredit.update({
-          where: { uuid: updatedCreditJson.uuid },
+        // Condicional: o crédito ainda precisa estar pendente e com saldo (a rotina de liberação pode tê-lo liquidado).
+        const spent = await tx.partnerCredit.updateMany({
+          where: { uuid: updatedCreditJson.uuid, status: 'PENDING', balance: { gte: spendAmount } },
           data: {
             balance: { decrement: spendAmount },
             spent_amount: { increment: spendAmount },
           },
         });
+        if (spent.count === 0) {
+          throw new CustomError('Um dos créditos mudou durante o pagamento. Tente novamente.', 409);
+        }
 
         // 3. Calcula a NOVA data de liquidação para o vendedor
         const newSettlementDate = calculateB2BCycleSettlementDateAsDate(
@@ -1685,7 +1479,7 @@ export class TransactionOrderPrismaRepository
             business_account_uuid: payerAccountJson.uuid,
             event_type: 'PAYOUT_PROCESSED',
             amount: -totalPaidFromLiquid,
-            balance_before: currentPayerBalance, // Foto antes do pagamento
+            balance_before: updatedPayerAccount.balance + totalPaidFromLiquid, // Saldo antes, calculado a partir do saldo real do banco
             balance_after: updatedPayerAccount.balance, // Foto exata do banco agora
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -1711,7 +1505,7 @@ export class TransactionOrderPrismaRepository
             business_account_uuid: sellerAccount.uuid,
             event_type: 'PAYMENT_RECEIVED',
             amount: sellerLiquidToReceive,
-            balance_before: sellerAccount.balance,
+            balance_before: updatedSellerAccount.balance - sellerLiquidToReceive,
             balance_after: updatedSellerAccount.balance,
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -1729,7 +1523,7 @@ export class TransactionOrderPrismaRepository
             correct_account_uuid: correctAccount.uuid,
             event_type: CorrectAccountEventType.PLATFORM_FEE_COLLECTED,
             amount: platformNetFeeAmount,
-            balance_before: correctAccount.balance,
+            balance_before: updatedCorrectAccount.balance - platformNetFeeAmount,
             balance_after: updatedCorrectAccount.balance,
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -1750,7 +1544,7 @@ export class TransactionOrderPrismaRepository
             business_account_uuid: payerAccountJson.uuid,
             event_type: 'CASHBACK_RECEIVED',
             amount: cashbackAmountToCreditPayer,
-            balance_before: currentPayerBalance, // A foto logo após o débito (se houve)
+            balance_before: updatedPayerAccountWithCashback.balance - cashbackAmountToCreditPayer,
             balance_after: updatedPayerAccountWithCashback.balance, // Saldo final final
             related_transaction_uuid: transactionJson.uuid,
           },
@@ -1921,31 +1715,27 @@ export class TransactionOrderPrismaRepository
       const payerUserItem = await tx.userItem.findUnique({ where: { uuid: payerUserItemUuid } });
       if (!payerUserItem) throw new CustomError("Conta do pagador não encontrada.", 404);
 
-      // VALIDAÇÃO DE SALDO DENTRO DA TRANSAÇÃO (Crucial para evitar race conditions)
-      if (payerUserItem.balance < amount) {
-        throw new CustomError("Saldo insuficiente.", 400);
-      }
-
-      const payerBalanceBefore = payerUserItem.balance;
-      const payerBalanceAfter = payerBalanceBefore - amount;
+      // Débito condicional no banco: só desconta se o saldo ainda cobrir o valor.
+      if (!(amount > 0)) throw new CustomError("Valor inválido.", 400);
+      const payerBalanceAfter = await debitUserItemGuarded(
+        tx,
+        payerUserItemUuid,
+        amount,
+        "Saldo insuficiente."
+      );
+      const payerBalanceBefore = payerBalanceAfter + amount;
 
       // 2. LEITURA (Recebedor)
       const payeeUserItem = await tx.userItem.findUnique({ where: { uuid: payeeUserItemUuid } });
       if (!payeeUserItem) throw new CustomError("Conta do recebedor não encontrada.", 404);
 
-      const payeeBalanceBefore = payeeUserItem.balance;
-      const payeeBalanceAfter = payeeBalanceBefore + amount;
-
-      // 3. ATUALIZAÇÃO DE SALDO (Escrita)
-      await tx.userItem.update({
-        where: { uuid: payerUserItemUuid },
-        data: { balance: payerBalanceAfter, updated_at: newDateF(new Date()) }
-      });
-
-      await tx.userItem.update({
+      // 3. CRÉDITO ao recebedor (incremento atômico, nunca saldo absoluto)
+      const payeeRow = await tx.userItem.update({
         where: { uuid: payeeUserItemUuid },
-        data: { balance: payeeBalanceAfter, updated_at: newDateF(new Date()) }
+        data: { balance: { increment: amount }, updated_at: newDateF(new Date()) }
       });
+      const payeeBalanceAfter = payeeRow.balance;
+      const payeeBalanceBefore = payeeBalanceAfter - amount;
 
       // 4. REGISTRO GLOBAL (Transactions)
       const transaction = await tx.transactions.create({
@@ -2065,7 +1855,7 @@ export class TransactionOrderPrismaRepository
     const userItems = await prismaClient.userItem.findMany({
       where: {
         group_uuid: groupUuid,
-        status: 'active', // Garante que não vamos dar limite para quem foi bloqueado/cancelado
+        status: { in: ['active', 'blocked'] }, // Bloqueado também renova (ao reativar não pode voltar com limite velho); cancelado/inativo não
       },
       select: {
         uuid: true,
@@ -2081,37 +1871,21 @@ export class TransactionOrderPrismaRepository
   ): Promise<number> {
     if (updates.length === 0) return 0;
 
-    // Preparamos um array com todas as operações (UPDATE no saldo e INSERT no histórico)
-    const prismaOperations = updates.flatMap((update) => {
-      // Calcula o quanto de limite estamos devolvendo para o histórico ficar transparente
-      const amountDiff = update.newBalance - update.oldBalance;
-
-      // 1. Ação de atualizar o saldo da carteira do usuário
-      const updateUserItem = prismaClient.userItem.update({
-        where: { uuid: update.userItemUuid },
-        data: { balance: update.newBalance },
-      });
-
-      // 2. Ação de registrar a movimentação no extrato do usuário
-      const createHistory = prismaClient.userItemHistory.create({
-        data: {
-          user_item_uuid: update.userItemUuid,
-          event_type: 'LIMIT_RENEWED',
-          amount: amountDiff,
-          balance_before: update.oldBalance,
-          balance_after: update.newBalance,
-        },
-      });
-
-      // Retorna as duas Promises para o array achatado (flatMap)
-      return [updateUserItem, createHistory];
-    });
-
-    // O $transaction garante o "Tudo ou Nada". Se qualquer update falhar, ele faz Rollback de tudo.
-    await prismaClient.$transaction(prismaOperations);
-
-    // Retorna a quantidade de carteiras que foram atualizadas com sucesso
-    return updates.length;
+    // Tudo ou nada. Cada colaborador é travado e renovado com o saldo do momento (uma compra simultânea não se perde),
+    // para o limite agendado (redução), ou o limite vigente, ou o valor do grupo. O extrato (LIMIT_RENEWED) sai da diferença real.
+    return prismaClient.$transaction(
+      async (tx) => {
+        let renewed = 0;
+        // Ordem fixa de travas (por uuid): evita deadlock com a edição do grupo e a ativação em lote.
+        const ordered = [...updates].sort((x, y) => (x.userItemUuid < y.userItemUuid ? -1 : 1));
+        for (const update of ordered) {
+          const diff = await renewCycleLimit(tx, update.userItemUuid, update.groupValue);
+          if (diff !== null) renewed++;
+        }
+        return renewed;
+      },
+      { timeout: 120000, maxWait: 10000 }
+    );
   }
 
   async registerPlatformRevenue(amountInCents: number, eventType: any, transactionUuid: string): Promise<void> {
@@ -2163,6 +1937,16 @@ export class TransactionOrderPrismaRepository
     }
 
     const result = await prismaClient.$transaction(async (tx) => {
+      // 0. Reivindica o estorno: só quem ainda encontra a venda como concluída segue. Dois estornos simultâneos
+      //    (ou um estorno com uma cópia antiga da venda) perdem aqui e nada é devolvido duas vezes.
+      const claimed = await tx.transactions.updateMany({
+        where: { uuid: transactionId, status: 'success' },
+        data: { status: 'cancelled', updated_at: newDateF(new Date()) }
+      });
+      if (claimed.count === 0) {
+        throw new CustomError("Esta venda não está mais concluída (já foi estornada ou cancelada).", 409);
+      }
+
       // 1. Busca BusinessAccount
       const businessAccount = await tx.businessAccount.findFirst({
         where: { business_info_uuid: favoredBusinessInfoId },
@@ -2170,21 +1954,25 @@ export class TransactionOrderPrismaRepository
       });
       if (!businessAccount) throw new CustomError("BusinessAccount not found", 404);
 
-      // 1.5 Busca PartnerCredit atrelado à transação
-      const partnerCredit = await tx.partnerCredit.findFirst({
+      // 1.5 Créditos da loja atrelados à venda. Uma compra B2B pode gerar vários (um por crédito gasto pela compradora).
+      //     Cada crédito ainda pendente é cancelado. Condicional ao estado lido: se a loja gastou mais, ou a rotina
+      //     liberou o crédito, no meio do caminho, o estorno não segue.
+      const partnerCredits = await tx.partnerCredit.findMany({
         where: { original_transaction_uuid: transactionId }
       });
-
-      let debitPartnerBalance = true;
-
-      if (partnerCredit && partnerCredit.status === 'PENDING') {
-        // Se o crédito ainda está pendente, não debitamos o saldo real, apenas cancelamos o crédito.
-        debitPartnerBalance = false;
-        
-        await tx.partnerCredit.update({
-          where: { uuid: partnerCredit.uuid },
+      // O que ainda está em crédito pendente sai com o cancelamento; o resto (saldo já recebido, liquidado ou gasto
+      // na rede) precisa voltar do saldo sacável da loja.
+      let pendingCreditRemaining = 0;
+      for (const credit of partnerCredits) {
+        if (credit.status !== 'PENDING') continue;
+        const cancelledCredit = await tx.partnerCredit.updateMany({
+          where: { uuid: credit.uuid, status: 'PENDING', balance: credit.balance, spent_amount: credit.spent_amount },
           data: { status: 'CANCELLED' }
         });
+        if (cancelledCredit.count === 0) {
+          throw new CustomError("O crédito da loja mudou durante o estorno. Tente novamente.", 409);
+        }
+        pendingCreditRemaining += credit.balance;
       }
 
       // 2. Busca CorrectAccount
@@ -2211,23 +1999,26 @@ export class TransactionOrderPrismaRepository
         if (!payerBusinessAccount) throw new CustomError("Payer BusinessAccount not found", 404);
       }
 
-      if (debitPartnerBalance) {
-        if (businessAccount.balance < partnerAmountToDebit) {
+      const partnerAmountFromBalance = Math.max(0, partnerAmountToDebit - pendingCreditRemaining);
+      if (partnerAmountFromBalance > 0) {
+        // Debita o parceiro de forma condicional: só se o saldo ainda cobrir o valor.
+        const partnerDebited = await tx.businessAccount.updateMany({
+          where: { uuid: businessAccount.uuid, balance: { gte: partnerAmountFromBalance } },
+          data: { balance: { decrement: partnerAmountFromBalance } }
+        });
+        if (partnerDebited.count === 0) {
           throw new CustomError("Saldo insuficiente na conta do parceiro para realizar o estorno.", 400);
         }
-
-        // Debita Parceiro
-        await tx.businessAccount.update({
-          where: { uuid: businessAccount.uuid },
-          data: { balance: { decrement: partnerAmountToDebit } }
-        });
+        const partnerAfter = (await tx.businessAccount.findUniqueOrThrow({
+          where: { uuid: businessAccount.uuid }, select: { balance: true }
+        })).balance;
         await tx.businessAccountHistory.create({
           data: {
             business_account_uuid: businessAccount.uuid,
             event_type: 'REFUND_ISSUED',
-            amount: -partnerAmountToDebit,
-            balance_before: businessAccount.balance,
-            balance_after: businessAccount.balance - partnerAmountToDebit,
+            amount: -partnerAmountFromBalance,
+            balance_before: partnerAfter + partnerAmountFromBalance,
+            balance_after: partnerAfter,
             related_transaction_uuid: transactionId
           }
         });
@@ -2251,20 +2042,32 @@ export class TransactionOrderPrismaRepository
 
       // Credita Usuário ou Parceiro Comprador
       if (userItem) {
-        await tx.userItem.update({
-          where: { uuid: userItem.uuid },
-          data: { balance: { increment: netPriceToRefund } }
-        });
-        await tx.userItemHistory.create({
-          data: {
-            user_item_uuid: userItem.uuid,
-            event_type: 'REFUND_RECEIVED',
+        // Venda pós-pago que já entrou em fatura do empregador: o ciclo fechou, o limite já foi renovado e a fatura
+        // não muda. O valor volta ao colaborador na carteira Correct (com extrato) e a linha da fatura é marcada.
+        const invoiceLine = await findInvoiceLineForSale(tx, transactionId);
+        if (invoiceLine) {
+          await refundInvoicedSaleToCorrectWallet(tx, {
+            userInfoUuid: userItem.user_info_uuid,
+            transactionUuid: transactionId,
+            invoiceLineUuid: invoiceLine.uuid,
             amount: netPriceToRefund,
-            balance_before: userItem.balance,
-            balance_after: userItem.balance + netPriceToRefund,
-            related_transaction_uuid: transactionId
-          }
-        });
+          });
+        } else {
+          await tx.userItem.update({
+            where: { uuid: userItem.uuid },
+            data: { balance: { increment: netPriceToRefund } }
+          });
+          await tx.userItemHistory.create({
+            data: {
+              user_item_uuid: userItem.uuid,
+              event_type: 'REFUND_RECEIVED',
+              amount: netPriceToRefund,
+              balance_before: userItem.balance,
+              balance_after: userItem.balance + netPriceToRefund,
+              related_transaction_uuid: transactionId
+            }
+          });
+        }
 
         // Retira o cashback da carteira Correct
         if (cashbackToDeduct > 0 && userItem.user_info_uuid) {
@@ -2294,31 +2097,59 @@ export class TransactionOrderPrismaRepository
           }
         }
       } else if (payerBusinessAccount) {
-        await tx.businessAccount.update({
-          where: { uuid: payerBusinessAccount.uuid },
-          data: { balance: { increment: netPriceToRefund } }
-        });
-        await tx.businessAccountHistory.create({
-          data: {
-            business_account_uuid: payerBusinessAccount.uuid,
-            event_type: 'OTHER',
-            amount: netPriceToRefund,
-            balance_before: payerBusinessAccount.balance,
-            balance_after: payerBusinessAccount.balance + netPriceToRefund,
-            related_transaction_uuid: transactionId
-          }
-        });
+        // Créditos que a compradora gastou nesta compra voltam como crédito, se ainda pendentes.
+        // Os que já foram liquidados não têm como voltar: essa parte volta como saldo.
+        const spends = await tx.partnerCreditSpend.findMany({ where: { spending_transaction_uuid: transactionId } });
+        let restoredAsCredit = 0;
+        for (const spend of spends) {
+          const restored = await tx.partnerCredit.updateMany({
+            where: { uuid: spend.partner_credit_uuid, status: 'PENDING' },
+            data: { balance: { increment: spend.amount_spent }, spent_amount: { decrement: spend.amount_spent } }
+          });
+          if (restored.count > 0) restoredAsCredit += spend.amount_spent;
+        }
+
+        const liquidRefund = netPriceToRefund - restoredAsCredit;
+        if (liquidRefund > 0) {
+          const after = (await tx.businessAccount.update({
+            where: { uuid: payerBusinessAccount.uuid },
+            data: { balance: { increment: liquidRefund } },
+            select: { balance: true }
+          })).balance;
+          await tx.businessAccountHistory.create({
+            data: {
+              business_account_uuid: payerBusinessAccount.uuid,
+              event_type: 'OTHER',
+              amount: liquidRefund,
+              balance_before: after - liquidRefund,
+              balance_after: after,
+              related_transaction_uuid: transactionId
+            }
+          });
+        }
+
+        // Retira o cashback que a compradora ganhou na compra. Como no estorno para o usuário, se ela já gastou o
+        // cashback a conta pode ficar negativa e o próximo recebimento abate.
+        if (cashbackToDeduct > 0) {
+          const after = (await tx.businessAccount.update({
+            where: { uuid: payerBusinessAccount.uuid },
+            data: { balance: { decrement: cashbackToDeduct } },
+            select: { balance: true }
+          })).balance;
+          await tx.businessAccountHistory.create({
+            data: {
+              business_account_uuid: payerBusinessAccount.uuid,
+              event_type: 'OTHER',
+              amount: -cashbackToDeduct,
+              balance_before: after + cashbackToDeduct,
+              balance_after: after,
+              related_transaction_uuid: transactionId
+            }
+          });
+        }
       }
 
-      // Atualiza Transação para cancelada
-      await tx.transactions.update({
-        where: { uuid: transactionId },
-        data: {
-          status: 'cancelled',
-          updated_at: newDateF(new Date())
-        }
-      });
-
+      // (A venda já foi marcada como cancelada na reivindicação do passo 0.)
       return {
         success: true,
         netRefundedToUser: netPriceToRefund

@@ -1,4 +1,5 @@
 import request from 'supertest';
+import bcrypt from 'bcryptjs';
 import { v4 as uuidV4 } from 'uuid';
 import { prismaClient } from '../../../infra/databases/prisma.config';
 import { app } from '../../../app';
@@ -38,7 +39,7 @@ describe('E2E - Compra pelo carrinho (checkout sem entrega)', () => {
     // Mostra a resposta da API quando o status não é o esperado (facilita achar a causa).
     const status = (res: request.Response) => ({ status: res.status, body: res.status >= 400 ? res.body : undefined });
     const pagar = (cart_uuid: string, payment_method_uuid: string) =>
-        request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${token}`).send({ cart_uuid, payment_method_uuid });
+        request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${token}`).send({ cart_uuid, payment_method_uuid, incoming_pin: '1234' });
 
     beforeAll(async () => {
         const business = await createTestBusinessInfo({ status: 'active' });
@@ -75,7 +76,7 @@ describe('E2E - Compra pelo carrinho (checkout sem entrega)', () => {
 
         await prismaClient.userInfo.create({ data: { uuid: ids.userInfo, document: '52998224725', full_name: 'Cliente Checkout', date_of_birth: '01/01/2000' } });
         await prismaClient.userAuth.create({
-            data: { uuid: ids.userAuth, user_info_uuid: ids.userInfo, document: '52998224725', email: `cliente-${Date.now()}@teste.com`, password: 'hash', is_active: true, is_email_verified: true },
+            data: { uuid: ids.userAuth, user_info_uuid: ids.userInfo, document: '52998224725', email: `cliente-${Date.now()}@teste.com`, password: 'hash', transaction_pin: await bcrypt.hash('1234', 4), is_active: true, is_email_verified: true },
         });
         for (const [uuid, name] of [[ids.benefit, 'Vale Checkout'], [ids.otherBenefit, 'Vale Não Aceito'], [ids.cashbackItem, 'Correct Checkout']]) {
             await prismaClient.item.create({ data: { uuid, name, description: name, item_type: 'gratuito', item_category: 'pre_pago', created_at: newDateF(new Date()) } });
@@ -182,9 +183,9 @@ describe('E2E - Compra pelo carrinho (checkout sem entrega)', () => {
         const strangerAuth = uuidV4();
         const strangerInfo = uuidV4();
         await prismaClient.userInfo.create({ data: { uuid: strangerInfo, document: '11144477735', full_name: 'Outro', date_of_birth: '01/01/2000' } });
-        await prismaClient.userAuth.create({ data: { uuid: strangerAuth, user_info_uuid: strangerInfo, document: '11144477735', email: `outro-${Date.now()}@teste.com`, password: 'hash', is_active: true, is_email_verified: true } });
+        await prismaClient.userAuth.create({ data: { uuid: strangerAuth, user_info_uuid: strangerInfo, document: '11144477735', email: `outro-${Date.now()}@teste.com`, password: 'hash', transaction_pin: await bcrypt.hash('1234', 4), is_active: true, is_email_verified: true } });
         const strangerToken = new AppUserJWToken().create({ uuid: { uuid: strangerAuth } } as any);
-        const res = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${strangerToken}`).send({ cart_uuid: cartId, payment_method_uuid: ids.benefitWallet });
+        const res = await request(app).post('/ecommerce/cart/checkout').set('Authorization', `Bearer ${strangerToken}`).send({ cart_uuid: cartId, payment_method_uuid: ids.benefitWallet, incoming_pin: '1234' });
         expect(status(res)).toMatchObject({ status: 403 });
         expect((await wallet(ids.benefitWallet))!.balance).toBe(100000 - PRICE);
         await prismaClient.userAuth.deleteMany({ where: { uuid: strangerAuth } });

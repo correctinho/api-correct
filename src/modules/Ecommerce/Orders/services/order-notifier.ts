@@ -4,7 +4,7 @@ import { IEcommerceOrderRepository, OrderNotificationData } from '../repositorie
 const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = (t: string | null | undefined) =>
     String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const timeBR = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Campo_Grande' });
+const timeBR = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 
 /**
  * Avisos por e-mail dos pedidos com entrega.
@@ -57,7 +57,7 @@ export class OrderNotifier {
         return this.sendToStore(orderUuid, () => 'Lembrete: pedido aguardando confirmação', `Faltam cerca de ${minutesRemaining} minutos para o prazo do pedido abaixo acabar.`);
     }
 
-    async notifyStuckWithoutDeliveryId(orderUuid: string, confirmedAt: Date | null): Promise<void> {
+    async notifyStuckWithoutDeliveryId(orderUuid: string, courierCalledAt: Date | null): Promise<void> {
         const to = process.env.DELIVERY_ALERT_EMAIL || process.env.MAIL_ACCOUNT_TI_USER;
         if (!to) {
             console.error(`[OrderNotifier] ALERTA sem destinatário (defina DELIVERY_ALERT_EMAIL): pedido ${orderUuid} sem id de corrida.`);
@@ -66,8 +66,8 @@ export class OrderNotifier {
         try {
             await this.mailProvider.sendMail({
                 to, from: this.from(),
-                subject: `[ALERTA] Pedido ${orderUuid} confirmado sem id de corrida`,
-                body: `<p>O pedido <b>${esc(orderUuid)}</b> foi confirmado${confirmedAt ? ` em ${confirmedAt.toISOString()}` : ''} e continua sem o id da corrida.</p>
+                subject: `[ALERTA] Pedido ${orderUuid} com entregador chamado e sem id de corrida`,
+                body: `<p>O pedido <b>${esc(orderUuid)}</b> teve o entregador chamado${courierCalledAt ? ` em ${courierCalledAt.toISOString()}` : ''} e continua sem o id da corrida.</p>
 <p>Conferir na Machine e gravar o id em <code>deliveries.external_delivery_id</code>, ou estornar o pedido.</p>`,
             });
         } catch (err: any) {

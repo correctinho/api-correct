@@ -32,4 +32,7 @@ const documentFilter = (req: Request, file: MulterFile, cb: FileFilterCallback) 
 const uploadImage = multer({ storage, fileFilter: imageFilter });
 const uploadDocument = multer({ storage, fileFilter: documentFilter });
 
-export { uploadImage, uploadDocument };
+// Comprovante de fatura: PDF/JPG/PNG, um arquivo, até 5 MB (o conteúdo real é conferido de novo no caso de uso).
+const uploadInvoiceProof = multer({ storage, fileFilter: documentFilter, limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+
+export { uploadImage, uploadDocument, uploadInvoiceProof };

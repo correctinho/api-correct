@@ -100,6 +100,11 @@ export class FakeStorage implements IStorage {
         }
     }
 
+    // Link de mentira: só existe para as telas locais terem o que mostrar (o arquivo está no disco temporário).
+    async getPresignedUrl(filePath: string): Promise<string> {
+        return `http://localhost:9000/fake-bucket/${filePath}?fake=1`;
+    }
+
     async cleanAll() {
         if (!this.isProduction && fs.existsSync(this.baseTempDir)) { // APENAS limpa fisicamente se NÃO for produção
             fs.rmSync(this.baseTempDir, { recursive: true, force: true });

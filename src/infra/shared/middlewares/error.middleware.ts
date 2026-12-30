@@ -8,6 +8,9 @@ export const errorMiddleware = (
   response: Response,
   next: NextFunction
 ) => {
+  // Resposta já enviada (o erro veio depois): delega ao Express em vez de tentar responder de novo.
+  if (response.headersSent) return next(error);
+
   const statusCode = error.statusCode ?? 500;
   const message = error.statusCode ? error.message : 'Erro interno do servidor.';
 

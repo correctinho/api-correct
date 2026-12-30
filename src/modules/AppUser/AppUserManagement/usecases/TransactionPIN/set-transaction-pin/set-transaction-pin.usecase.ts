@@ -1,3 +1,4 @@
+import { pinAttemptGuard, remainingAttemptsText } from "../../../../../../infra/security/pin-attempt-guard";
 import { Uuid } from "../../../../../../@shared/ValueObjects/uuid.vo";
 import { CustomError } from "../../../../../../errors/custom.error";
 import { IPasswordCrypto } from "../../../../../../infra/shared/crypto/password.crypto"; 
@@ -30,16 +31,21 @@ export class SetAppUserTransactionPinUsecase {
 
         // Passo 4: VERIFICAÇÃO DE IDENTIDADE.
         // Usamos o hashService injetado e passamos os dois argumentos.
-        const isPasswordValid = await this.hashService.compare(input.password, userAuth.password);
-        if (!isPasswordValid) {
-            throw new CustomError("Invalid password.", 403); // 403 Forbidden
-        }
+        // Com limite de tentativas: sem ele, um token roubado serviria para adivinhar a senha e trocar o PIN.
+        await pinAttemptGuard.verify(
+            'pin-change', userId.uuid, input.password, userAuth.password, this.hashService,
+            (remaining) => new CustomError("Invalid password." + remainingAttemptsText(remaining), 403) // 403 Forbidden
+        );
 
         // Passo 5: Criptografa o novo PIN (somente após todas as validações passarem).
         const newPinHash = await this.hashService.hash(input.newPin);
 
         // Passo 6: Persiste o novo PIN hasheado no banco de dados.
         await this.appUserAuthRepository.updateTransactionPin(userId.uuid, newPinHash);
+
+        // Quem provou a identidade com a senha e criou um PIN novo não deve continuar bloqueado pelas tentativas do PIN antigo.
+        await pinAttemptGuard.reset('transaction', userAuth.user_info_uuid.uuid);
+        await pinAttemptGuard.reset('pin-change', userId.uuid);
 
         // Passo 7: Retorna uma mensagem de sucesso.
         const message = userAuth.transaction_pin

@@ -1,5 +1,5 @@
 import axios from "axios";
-import { ISlackProvider, PostTicketSlackInput, PostTicketSlackResult, SlackThreadReply, DocumentAnalysisAlertInput } from "../ISlackProvider";
+import { ISlackProvider, PostTicketSlackInput, PostTicketSlackResult, SlackThreadReply, DocumentAnalysisAlertInput, InvoiceOverdueAlertItem } from "../ISlackProvider";
 
 export class AxiosSlackProvider implements ISlackProvider {
 
@@ -10,6 +10,15 @@ export class AxiosSlackProvider implements ISlackProvider {
         } catch (error) {
             console.error("Slack Notification Error:", error);
         }
+    }
+
+    async sendInvoiceOverdueAlert(items: InvoiceOverdueAlertItem[]): Promise<void> {
+        const webhookUrl = process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
+        const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const lines = items.slice(0, 20).map((i) => `• ${i.companyName} — fatura ${i.referenceMonth}, ${brl(i.amountCents)}, venceu em ${i.dueDateLabel}`);
+        const more = items.length > 20 ? `\n… e mais ${items.length - 20}` : '';
+        const message = `⏰ *Faturas de empregadores vencidas (${items.length})*\n${lines.join('\n')}${more}\n\nO vencimento do sistema é referência interna: confira o boleto/Pix emitido e cobre a empresa.`;
+        await this.sendMessage(webhookUrl, message);
     }
 
     async sendMassRegistrationAlert(companyName: string, requestUuid: string): Promise<void> {
@@ -28,6 +37,18 @@ export class AxiosSlackProvider implements ISlackProvider {
     async sendRechargeOrderAlert(companyName: string, orderUuid: string): Promise<void> {
         const webhookUrl = process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
         const message = `🚨 *Nova Recarga Aguardando Aprovação!* 🚨\n\n*Empresa:* ${companyName}\n*Pedido:* ${orderUuid}\n\n*Ação:* O comprovante de pagamento foi anexado e o pedido aguarda conferência e liberação pelo painel Admin.`;
+        await this.sendMessage(webhookUrl, message);
+    }
+
+    async sendInvoiceProofAlert(companyName: string, referenceMonth: string, invoiceUuid: string): Promise<void> {
+        const webhookUrl = process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
+        const message = `🧾 *Comprovante de fatura recebido!*\n\n*Empresa:* ${companyName}\n*Fatura:* ${referenceMonth} (${invoiceUuid})\n\n*Ação:* confira o comprovante com o extrato bancário no painel Correct Admin > Faturamento e confirme o pagamento ou recuse com motivo.`;
+        await this.sendMessage(webhookUrl, message);
+    }
+
+    async sendWithdrawalAlert(userName: string, amountText: string, withdrawalUuid: string): Promise<void> {
+        const webhookUrl = process.env.SLACK_WEBHOOK_ALERTA_ADMINISTRATIVOS || "";
+        const message = `💸 *Saque solicitado!*\n\n*Usuário:* ${userName}\n*Valor:* ${amountText}\n*Pedido:* ${withdrawalUuid}\n\n*Ação:* faça o Pix pelo internet banking e marque como pago no painel admin (Saques), anexando o comprovante.`;
         await this.sendMessage(webhookUrl, message);
     }
 

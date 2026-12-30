@@ -16,7 +16,7 @@ import { getAppUserSubscriptionsByAdminController } from "../../modules/Payments
 const subscriptionRouter = Router()
 
 //create subscription plan
-subscriptionRouter.post("/subscription-plan", correctIsAuth, async (request, response) => {
+subscriptionRouter.post("/subscription-plan", correctIsAuth, requireCorrectAdmin, async (request, response) => {
     await createSubscriptionController.handle(request, response)
 })
 
@@ -26,12 +26,12 @@ subscriptionRouter.get("/subscription-plan", correctIsAuth, async (request, resp
 })
 
 //update subscription plan for admin
-subscriptionRouter.put("/subscription-plan/:uuid", correctIsAuth, async (request, response) => {
+subscriptionRouter.put("/subscription-plan/:uuid", correctIsAuth, requireCorrectAdmin, async (request, response) => {
     await updateSubscriptionPlanController.handle(request, response)
 })
 
 //cancel user subscription for admin
-subscriptionRouter.post("/admin/user-subscription/cancel", correctIsAuth, async (request, response) => {
+subscriptionRouter.post("/admin/user-subscription/cancel", correctIsAuth, requireCorrectAdmin, async (request, response) => {
     await cancelUserSubscriptionAdminController.handle(request, response)
 })
 

@@ -1,3 +1,7 @@
+import { CustomError } from '../../../../../../errors/custom.error';
+import { IPasswordCrypto } from '../../../../../../infra/shared/crypto/password.crypto';
+import { PasswordBCrypt } from '../../../../../../infra/shared/crypto/password.bcrypt';
+import { pinAttemptGuard, remainingAttemptsText } from '../../../../../../infra/security/pin-attempt-guard';
 import { Request, Response } from 'express';
 import { ExecuteTeiTransferUsecase } from './execute-tei-transfer.usecase';
 import { CurrencyConverter } from '../../../../../../@shared/utils/currency-converter';
@@ -8,7 +12,8 @@ import { ITransactionOrderRepository } from '../../../repositories/transaction-o
 export class ExecuteTeiTransferController {
     constructor(
         private userItemRepository: IAppUserItemRepository,
-        private transactionRepository: ITransactionOrderRepository
+        private transactionRepository: ITransactionOrderRepository,
+        private hashService: IPasswordCrypto = new PasswordBCrypt()
     ) {}
     async handle(request: Request, response: Response): Promise<Response> {
         const payerUserInfoUuid = request.appUser.user_info_uuid;
@@ -37,6 +42,16 @@ export class ExecuteTeiTransferController {
         }
 
         try {
+            // PIN de transação: confirma que quem transfere é o dono da conta (mesma regra dos pagamentos), com limite de tentativas.
+            const existingPin = request.appUser.transaction_pin;
+            const incomingPin = request.body?.incoming_pin;
+            if (!existingPin) throw new CustomError('Você ainda não criou o seu PIN de transação.', 403);
+            if (!incomingPin) throw new CustomError('Informe o seu PIN de transação.', 400);
+            await pinAttemptGuard.verify(
+                'transaction', payerUserInfoUuid, String(incomingPin), existingPin, this.hashService,
+                (remaining) => new CustomError('PIN de transação inválido.' + remainingAttemptsText(remaining), 403)
+            );
+
             // 2. CONVERSÃO: BRL (float) -> Centavos (int)
             const amountInCents = CurrencyConverter.toCents(amount);
             

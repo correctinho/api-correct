@@ -1,3 +1,4 @@
+import { pinAttemptGuard, remainingAttemptsText } from "../../../../../infra/security/pin-attempt-guard";
 import { Request, Response } from "express";
 import { IAppUserItemRepository } from "../../../../AppUser/AppUserManagement/repositories/app-user-item-repository";
 import { IBenefitsRepository } from "../../../../benefits/repositories/benefit.repository";
@@ -44,12 +45,11 @@ export class HireUserSubscriptionByCorrectBalanceController {
             }
 
             // 2.3. REALIZA A COMPARAÇÃO (Hash do banco vs PIN digitado)
-            const isPinValid = await this.hashService.compare(transaction_pin, transactionPinHash);
-
-            if (!isPinValid) {
+            await pinAttemptGuard.verify(
+                'transaction', userId, String(transaction_pin), transactionPinHash, this.hashService,
                 // Se o PIN estiver errado, barramos aqui. O UseCase nem será instanciado.
-                throw new CustomError("PIN de transação incorreto.", 401);
-            }
+                (remaining) => new CustomError("PIN de transação incorreto." + remainingAttemptsText(remaining), 401)
+            );
 
             // === FIM DAS VALIDAÇÕES DE SEGURANÇA ===
 

@@ -1,10 +1,10 @@
 import { BusinessOrderPrismaRepository } from "../../../repositories/implementations/business-order-prisma.repository";
-import { CloudflareR2Storage } from "../../../../../../infra/providers/storage/implementations/cloudflare-r2/cloudflare-r2.storage";
+import { StorageSelector } from "../../../../../../infra/providers/storage/storage-selector";
 import { AxiosSlackProvider } from "../../../../../../infra/providers/SlackProvider";
 import { UploadRechargeReceiptController } from "./upload-recharge-receipt.controller";
 
 const businessOrderRepository = new BusinessOrderPrismaRepository();
-const storageProvider = new CloudflareR2Storage();
+const storageProvider = new StorageSelector();
 const slackProvider = new AxiosSlackProvider();
 
 const uploadRechargeReceiptController = new UploadRechargeReceiptController(

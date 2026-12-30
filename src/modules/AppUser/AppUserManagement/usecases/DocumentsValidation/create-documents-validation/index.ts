@@ -1,4 +1,4 @@
-import { CloudflareR2Storage } from "../../../../../../infra/providers/storage/implementations/cloudflare-r2/cloudflare-r2.storage";
+import { StorageSelector } from "../../../../../../infra/providers/storage/storage-selector";
 import { AwsDocumentValidatorProvider } from "../../../../../../infra/providers/document-validator/implementations/aws/aws-document-validator.provider";
 import { DocumentValidationPrismaRepository } from "../../../repositories/implementations-document-validation/app-user-document-validation-prisma.repository";
 import { AppUserAuthPrismaRepository } from "../../../repositories/implementations-user-auth/app-user-auth-prisma.repository";
@@ -9,7 +9,7 @@ import { CreateDocumentsValidationController } from "./create-documents-validati
 const userAuthRepository = new AppUserAuthPrismaRepository();
 const userInfoRepository = new AppUserInfoPrismaRepository();
 const documentsValidationRepository = new DocumentValidationPrismaRepository();
-const supabaseRepository = new CloudflareR2Storage();
+const supabaseRepository = new StorageSelector();
 const documentValidatorProvider = new AwsDocumentValidatorProvider();
 const slackProvider = new AxiosSlackProvider();
 const createDocumentsController = new CreateDocumentsValidationController(

@@ -13,12 +13,16 @@ export class PayInvoiceUsecase {
       throw new CustomError("Fatura não encontrada", 404);
     }
 
+    if (invoice.status === "CANCELED") {
+      throw new CustomError("Fatura cancelada não pode ser paga", 400);
+    }
+
     if (invoice.status === "PAID") {
         // use 400
       throw new CustomError("Fatura já está paga", 400);
     }
 
-    const updatedInvoice = await this.invoicesRepository.payInvoice(input.uuid);
+    const updatedInvoice = await this.invoicesRepository.payInvoice(input.uuid, input.admin_uuid);
 
     return {
       uuid: updatedInvoice.uuid,

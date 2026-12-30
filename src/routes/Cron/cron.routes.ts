@@ -1,9 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { ensureCronSecret } from '../../infra/shared/middlewares/ensureCronSecret';
 import { expireSubscriptionsJob, processGracePeriodJob } from '../../modules/CronJobs/Subscriptions';
+import { markOverdueInvoicesJob } from '../../modules/CronJobs/Invoices/MarkOverdueInvoicesJob';
 import { generateEmployerInvoicesJob } from '../../modules/CronJobs/Invoices/GenerateInvoicesJob';
 import { cancelAbandonedPOSTransactionsJob } from '../../modules/CronJobs/Transactions';
 import { expireEcommerceOrdersJob } from '../../modules/CronJobs/Ecommerce';
+import { releasePartnerCreditsJob } from '../../modules/CronJobs/Payments';
 import { logger } from '../../infra/logger/winston.logger';
 
 const cronRouter = Router();
@@ -159,6 +161,15 @@ cronRouter.post('/cron/run-all-daily', async (req: Request, res: Response) => {
         results.push({ job: generateEmployerInvoicesJob.name, success: false, duration_ms: Date.now() - t3, error: err?.message });
     }
 
+    // Job 3.5: marca como vencidas as faturas em aberto (depois da geração de faturas)
+    const t35 = Date.now();
+    try {
+        const overdueRes = await markOverdueInvoicesJob.execute();
+        results.push({ job: markOverdueInvoicesJob.name, success: true, duration_ms: Date.now() - t35, details: overdueRes });
+    } catch (err: any) {
+        results.push({ job: markOverdueInvoicesJob.name, success: false, duration_ms: Date.now() - t35, error: err?.message });
+    }
+
     // Job 4
     const t4 = Date.now();
     try {
@@ -188,6 +199,30 @@ cronRouter.post('/cron/ecommerce/expire-orders', async (req: Request, res: Respo
     } catch (error: any) {
         logger.error(`[HTTP Cron] ❌ Erro ao executar ${expireEcommerceOrdersJob.name}:`, error);
         return res.status(500).json({ success: false, job: expireEcommerceOrdersJob.name, error: error?.message || 'Erro interno', timestamp: new Date().toISOString() });
+    }
+});
+
+// Job: liberar para o saldo da loja os créditos (pós-pago/B2B) cuja data de acerto chegou. Chamar 1 vez por dia.
+cronRouter.post('/cron/payments/release-partner-credits', async (req: Request, res: Response) => {
+    const startTime = Date.now();
+    try {
+        const result = await releasePartnerCreditsJob.execute();
+        return res.status(200).json({ success: true, job: releasePartnerCreditsJob.name, result, duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() });
+    } catch (error: any) {
+        logger.error(`[HTTP Cron] ❌ Erro ao executar ${releasePartnerCreditsJob.name}:`, error);
+        return res.status(500).json({ success: false, job: releasePartnerCreditsJob.name, error: error?.message || 'Erro interno', timestamp: new Date().toISOString() });
+    }
+});
+
+// Job: marcar como vencidas as faturas de empregador em aberto cujo vencimento passou (e avisar os admins). Chamar 1 vez por dia, depois de /cron/invoices/generate.
+cronRouter.post('/cron/invoices/mark-overdue', async (req: Request, res: Response) => {
+    const startTime = Date.now();
+    try {
+        const result = await markOverdueInvoicesJob.execute();
+        return res.status(200).json({ success: true, job: markOverdueInvoicesJob.name, result, duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() });
+    } catch (error: any) {
+        logger.error(`[HTTP Cron] ❌ Erro ao executar ${markOverdueInvoicesJob.name}:`, error);
+        return res.status(500).json({ success: false, job: markOverdueInvoicesJob.name, error: error?.message || 'Erro interno', timestamp: new Date().toISOString() });
     }
 });
 

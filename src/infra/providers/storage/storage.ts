@@ -13,7 +13,8 @@ export interface UploadResponse {
 }
 
 export abstract class IStorage {
-  abstract upload(file: MulterFile, folder: string, isPrivate?: boolean): Promise<UploadResponse>;
+  /** keepOriginal: guarda o arquivo exatamente como veio (sem recomprimir imagem). Usado em documentos de valor probatório, como comprovantes. */
+  abstract upload(file: MulterFile, folder: string, isPrivate?: boolean, keepOriginal?: boolean): Promise<UploadResponse>;
   abstract delete(filePath: string, isPrivate?: boolean): Promise<void>; // Continua usando o path relativo
   abstract getPresignedUrl?(filePath: string): Promise<string>;
 }

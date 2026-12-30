@@ -5,6 +5,7 @@ const AppUserItemMockRepository = () => {
   return {
     create: jest.fn(),
     update: jest.fn(),
+    updateStatusFields: jest.fn(),
     find: jest.fn(),
     findAll: jest.fn(),
     findByItemUuidAndUserInfo: jest.fn(),
@@ -63,7 +64,7 @@ describe("Unit tests Block or Cancel user item by employer", () => {
       benefitMockRepository as any
     );
 
-    await expect(usecase.execute(input)).rejects.toThrow("Invalid status");
+    await expect(usecase.execute(input)).rejects.toThrow("Status inválido. Use blocked, cancelled ou to_be_cancelled.");
   });
 
   it("Should throw an error if user is not found", async () => {

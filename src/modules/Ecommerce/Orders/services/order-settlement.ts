@@ -1,6 +1,8 @@
+import { findInvoiceLineForSale, refundInvoicedSaleToCorrectWallet } from '../../../../infra/databases/employer-invoice';
 import { EcommerceOrderStatus, Prisma } from '@prisma/client';
 import { CustomError } from '../../../../errors/custom.error';
-import { calculatePostPaidCycleSettlementDateAsDate, newDateF } from '../../../../utils/date';
+import { newDateF } from '../../../../utils/date';
+import { postPaidSettlementDate } from '../../../../infra/databases/money-guards';
 
 /**
  * Liquidação dos pedidos com entrega (dinheiro em custódia).
@@ -16,6 +18,7 @@ import { calculatePostPaidCycleSettlementDateAsDate, newDateF } from '../../../.
 export type CancelReason =
     | 'STORE_REJECTED'
     | 'STORE_TIMEOUT'
+    | 'PREPARATION_TIMEOUT'
     | 'DELIVERY_CANCELLED'
     | 'NO_DRIVER_ACCEPTED'
     | 'DISPATCH_FAILED';
@@ -80,9 +83,8 @@ export async function releaseOrderFunds(tx: Tx, orderUuid: string): Promise<Sett
                 balance: partnerAmount,
                 spent_amount: 0,
                 status: 'PENDING',
-                // Data-base: a compra (não a entrega). O dia de corte do empregador ainda não é informado no checkout
-                // (já era assim antes da custódia), então o ciclo segue sem ele. Ver fase-a2-desenho.md, ponto em aberto 3.
-                availability_date: calculatePostPaidCycleSettlementDateAsDate(order.created_at, undefined as unknown as number),
+                // Data-base: a compra (não a entrega), com o dia de corte e o fuso do empregador do benefício.
+                availability_date: await postPaidSettlementDate(tx, custody.user_item_uuid, order.created_at),
             },
         });
     }
@@ -136,6 +138,8 @@ export async function refundOrder(
     orderUuid: string,
     reason: CancelReason,
     onlyIfStatusIn?: EcommerceOrderStatus[],
+    /** Condição extra conferida junto com o status (ex.: o entregador ainda não foi chamado). */
+    extraWhere?: Prisma.EcommerceOrderWhereInput,
 ): Promise<SettlementResult> {
     const claim = await claimCustody(tx, orderUuid, 'REFUNDED');
     if (claim.result !== 'DONE') return claim.result;
@@ -144,22 +148,34 @@ export async function refundOrder(
     // Trava a linha do pedido e confere o status que o chamador viu. Se a loja confirmou no meio do caminho
     // (ou o contrário), o estorno é desfeito por inteiro.
     if (onlyIfStatusIn) {
-        const guard = await tx.ecommerceOrder.updateMany({ where: { uuid: orderUuid, status: { in: onlyIfStatusIn } }, data: { status: 'CANCELED' } });
+        const guard = await tx.ecommerceOrder.updateMany({ where: { uuid: orderUuid, status: { in: onlyIfStatusIn }, ...(extraWhere ?? {}) }, data: { status: 'CANCELED' } });
         if (guard.count === 0) throw new OrderStatusChangedError();
     }
 
-    const payerItem = await tx.userItem.findUniqueOrThrow({ where: { uuid: custody.user_item_uuid }, select: { balance: true } });
-    await tx.userItem.update({ where: { uuid: custody.user_item_uuid }, data: { balance: { increment: custody.amount_held } } });
-    await tx.userItemHistory.create({
-        data: {
-            user_item_uuid: custody.user_item_uuid,
-            event_type: 'REFUND_RECEIVED',
+    const payerItem = await tx.userItem.findUniqueOrThrow({ where: { uuid: custody.user_item_uuid }, select: { balance: true, user_info_uuid: true } });
+    // Compra pós-pago que já entrou em fatura do empregador: o valor volta ao colaborador na carteira Correct (com extrato),
+    // a fatura não muda e o limite (já renovado) não é mexido.
+    const invoiceLine = await findInvoiceLineForSale(tx, custody.transaction_uuid);
+    if (invoiceLine) {
+        await refundInvoicedSaleToCorrectWallet(tx, {
+            userInfoUuid: payerItem.user_info_uuid,
+            transactionUuid: custody.transaction_uuid,
+            invoiceLineUuid: invoiceLine.uuid,
             amount: custody.amount_held,
-            balance_before: payerItem.balance,
-            balance_after: payerItem.balance + custody.amount_held,
-            related_transaction_uuid: custody.transaction_uuid,
-        },
-    });
+        });
+    } else {
+        await tx.userItem.update({ where: { uuid: custody.user_item_uuid }, data: { balance: { increment: custody.amount_held } } });
+        await tx.userItemHistory.create({
+            data: {
+                user_item_uuid: custody.user_item_uuid,
+                event_type: 'REFUND_RECEIVED',
+                amount: custody.amount_held,
+                balance_before: payerItem.balance,
+                balance_after: payerItem.balance + custody.amount_held,
+                related_transaction_uuid: custody.transaction_uuid,
+            },
+        });
+    }
 
     const items = await tx.ecommerceOrderItem.findMany({ where: { ecommerce_order_uuid: orderUuid } });
     for (const item of items) {

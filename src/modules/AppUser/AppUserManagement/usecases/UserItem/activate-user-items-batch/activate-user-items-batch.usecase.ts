@@ -1,5 +1,5 @@
 import { CustomError } from "../../../../../../errors/custom.error";
-import { IAppUserItemRepository } from "../../../repositories/app-user-item-repository";
+import { ActivateManyResult, IAppUserItemRepository } from "../../../repositories/app-user-item-repository";
 import { InputActivateBatchDTO } from "./dto/activate-user-items-batch.dto";
 
 export class ActivateUserItemsBatchUsecase {
@@ -7,7 +7,7 @@ export class ActivateUserItemsBatchUsecase {
         private appUserItemRepository: IAppUserItemRepository
     ) {}
 
-    async execute(input: InputActivateBatchDTO): Promise<void> {
+    async execute(input: InputActivateBatchDTO): Promise<ActivateManyResult> {
         // 1. Defesa Inicial: Garante que o array existe
         if (!input.users || input.users.length === 0) {
              throw new CustomError("Lista de usuários obrigatória.", 400);
@@ -24,7 +24,7 @@ export class ActivateUserItemsBatchUsecase {
         }
 
         // 4. Chama o repositório passando APENAS os UUIDs limpos
-        await this.appUserItemRepository.activateManyByBusinessAndItem(
+        return this.appUserItemRepository.activateManyByBusinessAndItem(
             input.business_info_uuid,
             input.item_uuid,
             validUsers 

@@ -165,7 +165,8 @@ export class BusinessItemDetailsPrismaRepository implements IBusinessItemDetails
             business_info_uuid: dataItemEntity.business_info_uuid,
             item_uuid: dataItemEntity.item_uuid,
             item_name: item?.name || benefitGroupEntity.group_name || 'Benefício',
-            balance: benefitGroupEntity.value,
+            // Nenhum benefício nasce com saldo (pós-pago: limite na ativação; pré-pago: só por recarga).
+            balance: 0,
             group_uuid: benefitGroupEntity.uuid,
             status: 'inactive',
             created_at: now

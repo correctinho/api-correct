@@ -41,6 +41,28 @@ Arquivo: `src/routes/CorrectAdmin/correct-admin.routes.ts`
 | PATCH | `/admin/business/:uuid/resend-access` | Admin Correct |
 | GET | `/admin/invoices` | Admin Correct |
 | PATCH | `/admin/invoices/:uuid/pay` | Admin Correct |
+| PATCH | `/admin/invoices/:uuid/due-date` | Admin Correct (ajusta o vencimento de fatura em aberto) |
+| POST | `/app-user/withdrawals` | App (pede saque da carteira Correct: `amount_cents`, `pix_key_type`, `pix_key`, `incoming_pin`) |
+| GET | `/app-user/withdrawals` | App (histórico, limites e se há pedido em aberto) |
+| POST | `/app-user/withdrawals/:uuid/cancel` | App (cancela enquanto Solicitado; valor volta) |
+| POST | `/admin/correct-account-entries` | Admin Correct (lança tarifa/imposto/entrada que aconteceu só no banco: `direction` EXPENSE\|ENTRY, `reason`, `amount_cents`, `description`, `reference_date` opcional) |
+| GET | `/admin/correct-account-entries` | Admin Correct (lista paginada dos lançamentos) |
+| POST | `/admin/cash-reconciliations` | Admin Correct (conferência de caixa: `bank_balance_cents`, `reference_date` opcional; calcula o saldo esperado, grava a diferença e avisa o Slack se houver) |
+| GET | `/admin/cash-reconciliations` | Admin Correct (histórico paginado + se a conferência de hoje já foi feita) |
+| POST | `/admin/cash-reconciliations/:uuid/explain` | Admin Correct (explica uma diferença, uma única vez: `note`) |
+| GET | `/admin/withdrawals` | Admin Correct (lista, filtro `status`) |
+| POST | `/admin/withdrawals/:uuid/pay` | Admin Correct (marca pago; arquivo `file` = comprovante do Pix) |
+| POST | `/admin/withdrawals/:uuid/reject` | Admin Correct (recusa com motivo; valor volta) |
+| POST | `/admin/manual-credits` | Admin Correct (credita a carteira Correct de um usuário; acima de R$ 5.000 aguarda outro admin) |
+| GET | `/admin/manual-credits` | Admin Correct (lista, filtro `status`) |
+| POST | `/admin/manual-credits/:uuid/approve` | Admin Correct (outro admin aprova e o dinheiro se move) |
+| POST | `/admin/manual-credits/:uuid/reject` | Admin Correct (recusa com motivo) |
+| GET | `/admin/manual-credits/report` | Admin Correct (relatório do mês `?month=AAAA-MM`, `&format=csv`) |
+| GET | `/admin/invoices/:uuid/proofs` | Admin Correct (comprovantes enviados pela empresa, com link temporário) |
+| PATCH | `/admin/invoice-proofs/:uuid/reject` | Admin Correct (recusa comprovante com motivo) |
+| POST | `/business/invoices/:uuid/proofs` | Empregador, Financeiro (envia comprovante: PDF/JPG/PNG até 5 MB) |
+| GET | `/business/invoices/:uuid/proofs` | Empregador, Financeiro (status dos comprovantes da fatura) |
+| PATCH | `/admin/companies/:uuid/invoice-due-days` | Admin Correct (prazo da fatura, por empresa) |
 | PATCH | `/admin/partners/:uuid/fees` | Admin Correct |
 | GET | `/admin/dashboard/stats` | Admin Correct |
 | PATCH | `/admin/business/:uuid/contract-signed` | Admin Correct |
@@ -284,6 +306,7 @@ Arquivo: `src/routes/Cron/cron.routes.ts`
 | POST | `/cron/subscriptions/expire` | Segredo de cron |
 | POST | `/cron/subscriptions/grace-period` | Segredo de cron |
 | POST | `/cron/invoices/generate` | Segredo de cron |
+| POST | `/cron/invoices/mark-overdue` | Segredo de cron (marca faturas vencidas; chamar depois de generate) |
 | POST | `/cron/transactions/cancel-abandoned` | Segredo de cron |
 | POST | `/cron/run-all-daily` | Segredo de cron |
 
