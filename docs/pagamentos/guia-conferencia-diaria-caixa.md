@@ -1,6 +1,6 @@
 # Guia: conferência diária de caixa
 
-**Quem faz:** administrador da Correct (nome do responsável e do substituto: _a preencher_).
+**Quem faz:** o financeiro, que recebe acesso de administrador no painel (não há uma pessoa definida ainda; quem for escolhido usa o próprio login, e o ideal é ter um substituto com o mesmo acesso).
 **Quando:** todo dia útil, no mesmo horário (sugestão a confirmar: início da manhã, antes de processar saques). Duração: uns 5 minutos.
 **Onde:** painel admin, menu **Caixa**.
 
@@ -14,7 +14,7 @@ Garantir que o dinheiro que o sistema diz que a Correct tem é o que existe no b
 4. Leia o resultado:
    - **Fechou** (diferença R$ 0,00): terminou.
    - **Diferença a explicar:** siga a seção abaixo.
-5. Olhe também a linha **Cobertura**. Verde = o banco cobre o que é de terceiros. **Vermelho = o banco NÃO cobre: avise o responsável financeiro na hora, antes de pagar saques ou repasses.**
+5. Olhe também a linha **Cobertura**. Verde = o banco cobre o que é de terceiros. **Vermelho = o banco NÃO cobre: avise a direção (sócios) na hora, antes de pagar saques ou repasses.**
 
 ## Antes de digitar, deixe o sistema em dia
 Registre o que já aconteceu no banco e o sistema ainda não sabe:
@@ -31,7 +31,7 @@ Diferença = saldo do banco − saldo esperado. **Negativa = falta dinheiro no b
    - entrada por fora do sistema não lançada;
    - valor digitado errado (refaça a conferência com o saldo certo; as duas ficam no histórico).
 3. Corrigindo a causa (lançamento ou saque), **faça uma nova conferência**. Se fechar, não precisa explicar a anterior.
-4. Se a causa não for achada no mesmo dia, clique em **Explicar diferença** e escreva o que você verificou (só dá para explicar uma vez; mínimo de 10 caracteres). **Avise o responsável financeiro.** Diferença negativa sem causa conhecida não deve ficar parada.
+4. Se a causa não for achada no mesmo dia, clique em **Explicar diferença** e escreva o que você verificou (só dá para explicar uma vez; mínimo de 10 caracteres). **Avise a direção (sócios).** Diferença negativa sem causa conhecida não deve ficar parada.
 5. Diferença que se repete todo dia com o mesmo valor quase sempre é um lançamento esquecido: não ignore.
 
 ## Como lançar tarifa, imposto ou entrada por fora
@@ -48,7 +48,7 @@ O Pix entra todo dia. Sugestão: conferir só em dia útil; a conferência da se
 - Digite o saldo **real do banco**, nunca o do sistema.
 - Não ajuste lançamento só para "fechar". Todo lançamento precisa de causa e descrição verdadeiras.
 - Não compartilhe a senha do painel. Cada pessoa usa seu próprio acesso.
-- Em caso de dúvida sobre uma diferença, pare e avise o responsável financeiro.
+- Em caso de dúvida sobre uma diferença, pare e avise a direção (sócios).
 
 ## O que o sistema faz sozinho
 - Guarda cada conferência (data, quem conferiu, saldo do banco, saldo esperado, diferença, parcelas). **Ninguém edita nem apaga.**
