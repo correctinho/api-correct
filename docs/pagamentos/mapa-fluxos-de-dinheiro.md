@@ -309,3 +309,20 @@ O usuário do app tira dinheiro da carteira Correct pedindo um saque por Pix. **
 **Rotas:** `POST/GET /admin/cash-reconciliations`, `POST /admin/cash-reconciliations/:uuid/explain` (só administrador Correct).
 **Testes:** `src/tests/e2e/Payments/cash-reconciliation.e2e-spec.ts` (valida cada parcela com números conhecidos, validações, Slack, explicação única, histórico).
 **Depois (quando houver API do banco):** trocar o saldo digitado pelo automático e comparar a lista de Pix recebidos.
+
+## 18. Lançamentos manuais na conta da Correct (2026-12-30)
+
+**Para quê:** a conferência de caixa (seção 17) só fecha se o sistema souber do que aconteceu só no banco. Este lançamento registra tarifas, impostos, rendimentos e dinheiro que entrou fora do sistema. Tela: painel admin, menu **Caixa**, seção "Lançamentos na conta da Correct".
+
+**Regras**
+- **Saída** (diminui a conta da Correct): tarifa bancária, imposto, custo de serviço/fornecedor, outra saída. Grava no extrato da conta como `SERVICE_COST`.
+- **Entrada** (aumenta a conta): depósito fora do sistema, rendimento, devolução do banco, outra entrada. Grava no extrato como `MANUAL_ADJUSTMENT`.
+- Valor > 0 e até R$ 1.000.000,00; descrição de 10 a 300 caracteres; dia do banco opcional (padrão hoje, não pode ser futuro).
+- A tela pede confirmação antes de gravar. Só administrador Correct.
+- **Nunca editado nem apagado.** Para corrigir, faz-se um lançamento contrário. O extrato da conta aponta para o lançamento (`related_entry_uuid`).
+- **A saída pode deixar a conta negativa** (diferente do crédito manual): o banco já cobrou e o sistema precisa refletir. A conta negativa aparece na cobertura da conferência de caixa.
+- **Sem segundo administrador** (decisão minha, a confirmar): o controle é a própria conferência de caixa. Inflar a conta sem dinheiro no banco aparece no mesmo dia como falta e dispara alerta no Slack. Se quiser aprovação acima de um valor, igual ao crédito manual, é uma extensão.
+- **Entrada não é recarga de usuário nem pagamento de fatura.** Esses têm fluxo próprio; usar este lançamento só para o que não passa por eles.
+
+**Rotas:** `POST/GET /admin/correct-account-entries`. **Tabela:** `correct_account_entries` (migration `20261230100000_correct_account_entries`).
+**Testes:** `src/tests/e2e/Payments/correct-account-entries.e2e-spec.ts` (inclui: lançar a tarifa faz a conferência de caixa voltar a fechar).
